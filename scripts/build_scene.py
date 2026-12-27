@@ -80,6 +80,7 @@ if "--no-pack" not in argv:
         bpy.ops.file.pack_all()
     except Exception as e:  # noqa
         print("WARN pack_all:", e)
-os.makedirs(os.path.dirname(out_path), exist_ok=True)
-bpy.ops.wm.save_as_mainfile(filepath=out_path, compress=True)
-print("== saved", out_path, "%.1f MB in %.1fs total" % (os.path.getsize(out_path) / 1e6, time.time() - t0))
+out_abs = os.path.abspath(out_path)
+os.makedirs(os.path.dirname(out_abs), exist_ok=True)
+bpy.ops.wm.save_as_mainfile(filepath=out_abs, compress=True)
+print("== saved", out_path, "%.1f MB in %.1fs total" % (os.path.getsize(out_abs) / 1e6, time.time() - t0))

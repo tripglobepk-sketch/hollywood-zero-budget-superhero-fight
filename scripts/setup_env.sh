@@ -10,6 +10,7 @@
 # On a bare container without libX11 this script extracts the needed .deb libraries
 # into <tools_dir>/sysroot and prints the LD_LIBRARY_PATH to export.
 set -euo pipefail
+trap 'rc=$?; echo "::error title=setup_env::command failed at line $LINENO: $BASH_COMMAND (exit $rc)"' ERR
 
 TOOLS="${1:-/tmp/hz_tools}"
 mkdir -p "$TOOLS"
@@ -30,7 +31,7 @@ PACKS=(
 # 1. Blender
 if [ ! -x "$TOOLS/blender/blender" ]; then
   echo "== downloading Blender ${BLENDER_VER}"
-  curl -sL --retry 3 -o "$TOOLS/blender.tar.xz" "$BLENDER_URL"
+  curl -sL --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20 -o "$TOOLS/blender.tar.xz" "$BLENDER_URL"
   tar -xf "$TOOLS/blender.tar.xz" -C "$TOOLS"
   mv "$TOOLS/blender-${BLENDER_VER}-linux-x64" "$TOOLS/blender"
   rm -f "$TOOLS/blender.tar.xz"
@@ -62,7 +63,7 @@ EXT="$BLENDER_USER_RESOURCES/extensions/user_default/mpfb"
 if [ ! -f "$EXT/blender_manifest.toml" ]; then
   echo "== installing MPFB 2.0.18"
   mkdir -p "$EXT" "$TOOLS/mpfb"
-  curl -sL --retry 3 -o "$TOOLS/mpfb/addon-mpfb.zip" "$MPFB_URL"
+  curl -sL --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20 -o "$TOOLS/mpfb/addon-mpfb.zip" "$MPFB_URL"
   unzip -q -o "$TOOLS/mpfb/addon-mpfb.zip" -d "$EXT"
 fi
 
@@ -73,7 +74,7 @@ if [ ! -d "$USERDATA/clothes/culturalibre_heroine_suit_1" ]; then
   mkdir -p "$USERDATA" "$TOOLS/mpfb"
   for p in "${PACKS[@]}"; do
     f="$TOOLS/mpfb/$(basename "$p")"
-    [ -s "$f" ] || curl -sL --retry 3 -o "$f" "$PACK_BASE/$p"
+    [ -s "$f" ] || curl -sL --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20 -o "$f" "$PACK_BASE/$p"
     unzip -q -o "$f" -d "$USERDATA"
   done
 fi
