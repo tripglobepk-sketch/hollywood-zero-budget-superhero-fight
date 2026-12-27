@@ -452,7 +452,7 @@ def quaternion_continuity(rig):
             q = Quaternion((fcs[0].keyframe_points[i].co[1], fcs[1].keyframe_points[i].co[1],
                             fcs[2].keyframe_points[i].co[1], fcs[3].keyframe_points[i].co[1]))
             if prev is not None and q.dot(prev) < 0:
-                for k in range(1, 4):
+                for k in range(4):
                     fcs[k].keyframe_points[i].co[1] *= -1.0
                 q = -q
             prev = q
