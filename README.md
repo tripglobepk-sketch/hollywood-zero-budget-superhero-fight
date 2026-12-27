@@ -20,7 +20,7 @@ Total budget: **PKR 0**.
 | `FINAL_VIDEO.mp4` | GitHub Release `v1.0` of this repository (and the `final-video` workflow artifact) |
 | `SUPERHERO_FIGHT.blend` | GitHub Release `v1.0` (and the `blender-project` workflow artifact) |
 | `ASSET_MANIFEST.md` | this repo — every external asset, source URL, license |
-| `PRODUCTION_REPORT.md` | this repo — pipeline, settings, render timings, limitations, QA |
+| `PRODUCTION_REPORT.md` | this repo — pipeline, measured run times, failures repaired, limitations, QA ([read it](PRODUCTION_REPORT.md)) |
 | `/scripts/` | all scene generation, animation, effects and render scripts |
 | `/.github/workflows/render.yml` | the complete CI render pipeline |
 
@@ -31,7 +31,7 @@ scratch in about 10 s by `scripts/build_scene.py` and published as a release ass
 
 Triggered by a push to `main` or by **Actions → Render Superhero Fight → Run workflow**.
 
-1. **build** (1 job, ~5 min)
+1. **build** (1 job; measured 1.5 min)
    `scripts/setup_env.sh` installs Blender 4.2.23 LTS, MPFB 2.0.18 and the CC0 MakeHuman packs into `/tmp/hz_tools`
    (nothing is committed). `scripts/get_assets.py` downloads the Poly Haven HDRI and 2K PBR textures into `assets/`.
    `scripts/build_scene.py` generates the two characters, rig, choreography, rooftop, effects, lights, cameras,
@@ -39,7 +39,8 @@ Triggered by a push to `main` or by **Actions → Render Superhero Fight → Run
 2. **render** (12 parallel jobs, matrix `chunk: 0..11`, `ubuntu-latest`)
    Each job installs Blender only, downloads the `.blend` artifact and renders 30 frames with Cycles on CPU
    (`scripts/render_frames.py --start --end --samples 32 --res 1280x720`), then uploads `frames-chunk-NN`.
-   Frames are never committed and are deleted after 1 day.
+   Frames are never committed and are deleted after 1 day. Measured on the real render: 17.8–84.2 min per
+   job (average about 70 s per frame on a 2-core runner), 87.7 min from push to published release.
 3. **assemble** (1 job)
    Downloads all 12 chunks, runs `scripts/encode.sh`: FFmpeg H.264 High, yuv420p, 24 fps, CRF 15, 0.35 s fade-in,
    0.65 s fade-out, `+faststart`, then `ffprobe` validation (360 frames, 15.0 s).
