@@ -51,15 +51,15 @@ jobs:
         run: python3 scripts/get_assets.py --dest assets
 
       - name: Build SUPERHERO_FIGHT.blend
-        run: '"$HZ_TOOLS/blender/blender" -b --factory-startup --python scripts/build_scene.py -- --out SUPERHERO_FIGHT.blend'
+        run: '"$HZ_TOOLS/blender/blender" -b --factory-startup --python-exit-code 1 --python scripts/build_scene.py -- --out SUPERHERO_FIGHT.blend'
 
       - name: Validate the Blender project
-        run: '"$HZ_TOOLS/blender/blender" -b SUPERHERO_FIGHT.blend --python scripts/validate_blend.py'
+        run: '"$HZ_TOOLS/blender/blender" -b SUPERHERO_FIGHT.blend --python-exit-code 1 --python scripts/validate_blend.py'
 
       - name: Quick look test (optional)
         if: github.event.inputs.preview_frames != ''
         run: |
-          "$HZ_TOOLS/blender/blender" -b SUPERHERO_FIGHT.blend --python scripts/render_preview.py -- \
+          "$HZ_TOOLS/blender/blender" -b SUPERHERO_FIGHT.blend --python-exit-code 1 --python scripts/render_preview.py -- \
             --frames "${{ github.event.inputs.preview_frames }}" --out preview --res 1280x720 --samples 16 --jpeg
 
       - name: Upload look-test frames
@@ -107,7 +107,7 @@ jobs:
           START=$(( matrix.chunk * 30 + 1 ))
           END=$(( START + 29 ))
           echo "chunk ${{ matrix.chunk }}: frames $START..$END samples $SAMPLES"
-          "$HZ_TOOLS/blender/blender" -b SUPERHERO_FIGHT.blend --python scripts/render_frames.py -- \
+          "$HZ_TOOLS/blender/blender" -b SUPERHERO_FIGHT.blend --python-exit-code 1 --python scripts/render_frames.py -- \
             --start "$START" --end "$END" --out frames --samples "$SAMPLES" --res 1280x720 --threads 4
 
       - name: Check chunk frame count

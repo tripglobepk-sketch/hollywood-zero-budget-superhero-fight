@@ -86,5 +86,6 @@ if errors:
     print("VALIDATION_FAILED")
     for e in errors:
         print("  ERROR:", e)
+        print("::error title=VALIDATION::" + e.replace("\n", " "))
     sys.exit(1)
 print("VALIDATION_OK")
