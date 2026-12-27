@@ -1,0 +1,192 @@
+name: Render Superhero Fight
+
+# Free, public-repository GitHub Actions pipeline.
+#   build    : installs Blender + MPFB + CC0 packs, downloads CC0 Poly Haven assets, builds and validates the .blend
+#   render   : 12 parallel CPU chunks (30 frames each, standard ubuntu-latest runners)
+#   assemble : joins the 360 frames with FFmpeg, validates the MP4 and uploads the deliverables as artifacts
+#
+# Manual run with preview_frames="107,241" renders only those frames (fast look test) and skips render/assemble.
+
+on:
+  workflow_dispatch:
+    inputs:
+      samples:
+        description: "Cycles samples per frame"
+        required: false
+        default: "32"
+      preview_frames:
+        description: "Optional comma list of frames for a quick look test (skips the full render)"
+        required: false
+        default: ""
+  push:
+    branches: [main]
+    paths-ignore:
+      - "*.md"
+      - "FINAL_VIDEO.mp4"
+      - "SUPERHERO_FIGHT.mp4"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: render-${{ github.ref }}-${{ github.event_name }}-${{ github.event.inputs.preview_frames }}
+  cancel-in-progress: false
+
+env:
+  HZ_TOOLS: /tmp/hz_tools
+  BLENDER_USER_RESOURCES: /tmp/hz_tools/bur
+  SAMPLES: ${{ github.event.inputs.samples || '32' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install free toolchain (Blender 4.2 LTS, MPFB 2.0.18, CC0 asset packs)
+        run: bash scripts/setup_env.sh "$HZ_TOOLS"
+
+      - name: Download CC0 environment assets (Poly Haven HDRI + PBR textures)
+        run: python3 scripts/get_assets.py --dest assets
+
+      - name: Build SUPERHERO_FIGHT.blend
+        run: "$HZ_TOOLS/blender/blender" -b --factory-startup --python scripts/build_scene.py -- --out SUPERHERO_FIGHT.blend
+
+      - name: Validate the Blender project
+        run: "$HZ_TOOLS/blender/blender" -b SUPERHERO_FIGHT.blend --python scripts/validate_blend.py
+
+      - name: Quick look test (optional)
+        if: github.event.inputs.preview_frames != ''
+        run: |
+          "$HZ_TOOLS/blender/blender" -b SUPERHERO_FIGHT.blend --python scripts/render_preview.py -- \
+            --frames "${{ github.event.inputs.preview_frames }}" --out preview --res 1280x720 --samples 16 --jpeg
+
+      - name: Upload look-test frames
+        if: github.event.inputs.preview_frames != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: look-test-frames
+          path: preview/
+          retention-days: 3
+
+      - name: Upload Blender project
+        if: github.event.inputs.preview_frames == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: blender-project
+          path: SUPERHERO_FIGHT.blend
+          compression-level: 1
+          retention-days: 7
+
+  render:
+    needs: build
+    if: github.event.inputs.preview_frames == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        chunk: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Blender only (render job)
+        env:
+          HZ_SKIP_MPFB: "1"
+        run: bash scripts/setup_env.sh "$HZ_TOOLS"
+
+      - name: Download Blender project artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: blender-project
+          path: .
+
+      - name: Render frames chunk ${{ matrix.chunk }}
+        run: |
+          START=$(( matrix.chunk * 30 + 1 ))
+          END=$(( START + 29 ))
+          echo "chunk ${{ matrix.chunk }}: frames $START..$END samples $SAMPLES"
+          "$HZ_TOOLS/blender/blender" -b SUPERHERO_FIGHT.blend --python scripts/render_frames.py -- \
+            --start "$START" --end "$END" --out frames --samples "$SAMPLES" --res 1280x720 --threads 4
+
+      - name: Check chunk frame count
+        run: |
+          n=$(ls frames/frame_*.png 2>/dev/null | wc -l)
+          echo "frames in chunk: $n"
+          test "$n" -eq 30
+
+      - name: Upload frames chunk ${{ matrix.chunk }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: frames-chunk-${{ matrix.chunk }}
+          path: frames/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  assemble:
+    needs: render
+    if: github.event.inputs.preview_frames == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all frame chunks
+        uses: actions/download-artifact@v4
+        with:
+          pattern: frames-chunk-*
+          path: frames
+          merge-multiple: true
+
+      - name: Install FFmpeg
+        run: |
+          command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+
+      - name: Encode and validate FINAL_VIDEO.mp4
+        run: bash scripts/encode.sh frames FINAL_VIDEO.mp4
+
+      - name: Upload final deliverable
+        uses: actions/upload-artifact@v4
+        with:
+          name: final-video
+          path: |
+            FINAL_VIDEO.mp4
+            FINAL_VIDEO.ffprobe.txt
+          retention-days: 30
+
+  release:
+    needs: [assemble, build]
+    if: github.event.inputs.preview_frames == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download final video artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: final-video
+          path: release
+
+      - name: Download Blender project artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: blender-project
+          path: release
+
+      - name: Publish GitHub Release v1.0 (free delivery)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0
+          name: "HOLLYWOOD ZERO-BUDGET — Superhero Fight (final film)"
+          body: |
+            15 s, 1280x720, 24 fps, H.264. Rendered with Blender 4.2 LTS (Cycles CPU) on free GitHub Actions runners.
+
+            - `FINAL_VIDEO.mp4` — the finished film
+            - `SUPERHERO_FIGHT.blend` — the complete editable Blender project (textures packed)
+            - `FINAL_VIDEO.ffprobe.txt` — stream validation report
+          files: |
+            release/FINAL_VIDEO.mp4
+            release/FINAL_VIDEO.ffprobe.txt
+            release/SUPERHERO_FIGHT.blend
+          fail_on_unmatched_files: true
