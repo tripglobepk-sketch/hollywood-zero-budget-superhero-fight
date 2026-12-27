@@ -1,0 +1,13 @@
+# Downloaded CC0 assets (re-fetched by scripts/get_assets.py, never committed)
+assets/
+# Local toolchain / work files
+tools/
+_scratch/
+*.blend1
+*.blend2
+# Rendered frames (kept outside git; workflow artifacts only)
+frames/
+preview/
+*.part
+__pycache__/
+*.pyc
