@@ -104,7 +104,8 @@ jobs:
 
       - name: Render frames chunk ${{ matrix.chunk }}
         run: |
-          START=$(( matrix.chunk * 30 + 1 ))
+          CHUNK=${{ matrix.chunk }}
+          START=$(( CHUNK * 30 + 1 ))
           END=$(( START + 29 ))
           echo "chunk ${{ matrix.chunk }}: frames $START..$END samples $SAMPLES"
           "$HZ_TOOLS/blender/blender" -b SUPERHERO_FIGHT.blend --python-exit-code 1 --python scripts/render_frames.py -- \

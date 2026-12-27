@@ -15,6 +15,26 @@ trap 'rc=$?; echo "::error title=setup_env::command failed at line $LINENO: $BAS
 TOOLS="${1:-/tmp/hz_tools}"
 mkdir -p "$TOOLS"
 
+# Download a file and verify its archive integrity; retries cover flaky CDN replies.
+fetch() {  # url dest mode(tar|zip)
+  local url="$1" dest="$2" mode="$3" attempt
+  for attempt in 1 2 3 4 5; do
+    rm -f "$dest"
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20 --max-time 1200 -o "$dest" "$url" || true
+    if [ -s "$dest" ]; then
+      case "$mode" in
+        tar) tar -tJf "$dest" >/dev/null 2>&1 && return 0 ;;
+        zip) unzip -tq "$dest" >/dev/null 2>&1 && return 0 ;;
+        *) return 0 ;;
+      esac
+    fi
+    echo "   download attempt $attempt failed for $url, retrying"
+    sleep 5
+  done
+  echo "::error title=setup_env::download failed after 5 attempts: $url"
+  return 1
+}
+
 BLENDER_VER="4.2.23"
 BLENDER_TAR="blender-${BLENDER_VER}-linux-x64.tar.xz"
 BLENDER_URL="https://download.blender.org/release/Blender4.2/${BLENDER_TAR}"
@@ -31,7 +51,7 @@ PACKS=(
 # 1. Blender
 if [ ! -x "$TOOLS/blender/blender" ]; then
   echo "== downloading Blender ${BLENDER_VER}"
-  curl -sL --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20 -o "$TOOLS/blender.tar.xz" "$BLENDER_URL"
+  fetch "$BLENDER_URL" "$TOOLS/blender.tar.xz" tar
   tar -xf "$TOOLS/blender.tar.xz" -C "$TOOLS"
   mv "$TOOLS/blender-${BLENDER_VER}-linux-x64" "$TOOLS/blender"
   rm -f "$TOOLS/blender.tar.xz"
@@ -63,7 +83,7 @@ EXT="$BLENDER_USER_RESOURCES/extensions/user_default/mpfb"
 if [ ! -f "$EXT/blender_manifest.toml" ]; then
   echo "== installing MPFB 2.0.18"
   mkdir -p "$EXT" "$TOOLS/mpfb"
-  curl -sL --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20 -o "$TOOLS/mpfb/addon-mpfb.zip" "$MPFB_URL"
+  fetch "$MPFB_URL" "$TOOLS/mpfb/addon-mpfb.zip" zip
   unzip -q -o "$TOOLS/mpfb/addon-mpfb.zip" -d "$EXT"
 fi
 
@@ -74,7 +94,7 @@ if [ ! -d "$USERDATA/clothes/culturalibre_heroine_suit_1" ]; then
   mkdir -p "$USERDATA" "$TOOLS/mpfb"
   for p in "${PACKS[@]}"; do
     f="$TOOLS/mpfb/$(basename "$p")"
-    [ -s "$f" ] || curl -sL --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20 -o "$f" "$PACK_BASE/$p"
+    [ -s "$f" ] && unzip -tq "$f" >/dev/null 2>&1 || fetch "$PACK_BASE/$p" "$f" zip
     unzip -q -o "$f" -d "$USERDATA"
   done
 fi
