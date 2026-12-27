@@ -51,10 +51,10 @@ jobs:
         run: python3 scripts/get_assets.py --dest assets
 
       - name: Build SUPERHERO_FIGHT.blend
-        run: "$HZ_TOOLS/blender/blender" -b --factory-startup --python scripts/build_scene.py -- --out SUPERHERO_FIGHT.blend
+        run: '"$HZ_TOOLS/blender/blender" -b --factory-startup --python scripts/build_scene.py -- --out SUPERHERO_FIGHT.blend'
 
       - name: Validate the Blender project
-        run: "$HZ_TOOLS/blender/blender" -b SUPERHERO_FIGHT.blend --python scripts/validate_blend.py
+        run: '"$HZ_TOOLS/blender/blender" -b SUPERHERO_FIGHT.blend --python scripts/validate_blend.py'
 
       - name: Quick look test (optional)
         if: github.event.inputs.preview_frames != ''
