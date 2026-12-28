@@ -8,6 +8,7 @@ _scratch/
 # Rendered frames (kept outside git; workflow artifacts only)
 frames/
 preview/
+qa_frames/
 *.part
 __pycache__/
 *.pyc

@@ -1,11 +1,13 @@
-name: Render Superhero Fight
+name: Render Superhero Fight V2
 
-# Free, public-repository GitHub Actions pipeline.
-#   build    : installs Blender + MPFB + CC0 packs, downloads CC0 Poly Haven assets, builds and validates the .blend
-#   render   : 12 parallel CPU chunks (30 frames each, standard ubuntu-latest runners)
-#   assemble : joins the 360 frames with FFmpeg, validates the MP4 and uploads the deliverables as artifacts
+# Free, public-repository GitHub Actions pipeline (V2: animation remake).
+#   build    : installs Blender + MPFB + CC0 packs, downloads CC0 Poly Haven assets, builds the
+#              .blend, validates it, and renders the 9-pose animation QA studio frames
+#   render   : 18 parallel CPU chunks (20 frames each, standard ubuntu-latest runners)
+#   assemble : joins the 360 frames with FFmpeg, validates the MP4 and uploads the deliverables
 #
-# Manual run with preview_frames="107,241" renders only those frames (fast look test) and skips render/assemble.
+# Manual run with preview_frames="100,121,164" renders only those frames (fast look test)
+# and skips the full render.
 
 on:
   workflow_dispatch:
@@ -23,19 +25,23 @@ on:
     paths-ignore:
       - "*.md"
       - "FINAL_VIDEO.mp4"
+      - "FINAL_VIDEO_V2.mp4"
       - "SUPERHERO_FIGHT.mp4"
+      - "SUPERHERO_FIGHT_V2.blend"
+      - "*.ffprobe.txt"
 
 permissions:
   contents: write
 
 concurrency:
-  group: render-${{ github.ref }}-${{ github.event_name }}-${{ github.event.inputs.preview_frames }}
+  group: render-v2-${{ github.ref }}-${{ github.event_name }}-${{ github.event.inputs.preview_frames }}
   cancel-in-progress: false
 
 env:
   HZ_TOOLS: /tmp/hz_tools
   BLENDER_USER_RESOURCES: /tmp/hz_tools/bur
   SAMPLES: ${{ github.event.inputs.samples || '32' }}
+  BLEND: SUPERHERO_FIGHT_V2.blend
 
 jobs:
   build:
@@ -50,16 +56,35 @@ jobs:
       - name: Download CC0 environment assets (Poly Haven HDRI + PBR textures)
         run: python3 scripts/get_assets.py --dest assets
 
-      - name: Build SUPERHERO_FIGHT.blend
-        run: '"$HZ_TOOLS/blender/blender" -b --factory-startup --python-exit-code 1 --python scripts/build_scene.py -- --out SUPERHERO_FIGHT.blend'
+      - name: Build SUPERHERO_FIGHT_V2.blend
+        run: '"$HZ_TOOLS/blender/blender" -b --factory-startup --python-exit-code 1 --python scripts/build_scene.py -- --out SUPERHERO_FIGHT_V2.blend'
 
       - name: Validate the Blender project
-        run: '"$HZ_TOOLS/blender/blender" -b SUPERHERO_FIGHT.blend --python-exit-code 1 --python scripts/validate_blend.py'
+        run: '"$HZ_TOOLS/blender/blender" -b SUPERHERO_FIGHT_V2.blend --python-exit-code 1 --python scripts/validate_blend.py'
+
+      - name: Render animation QA studio frames (9 required poses)
+        run: |
+          "$HZ_TOOLS/blender/blender" -b SUPERHERO_FIGHT_V2.blend --python-exit-code 1 --python scripts/render_anim_qa.py -- \
+            --out qa_frames --res 960x540 --samples 24
+
+      - name: Check QA frame count
+        run: |
+          n=$(ls qa_frames/qa_*.png 2>/dev/null | wc -l)
+          echo "QA frames: $n"
+          test "$n" -eq 9
+
+      - name: Upload animation QA frames
+        uses: actions/upload-artifact@v4
+        with:
+          name: anim-qa-frames
+          path: qa_frames/
+          retention-days: 30
+          if-no-files-found: error
 
       - name: Quick look test (optional)
         if: github.event.inputs.preview_frames != ''
         run: |
-          "$HZ_TOOLS/blender/blender" -b SUPERHERO_FIGHT.blend --python-exit-code 1 --python scripts/render_preview.py -- \
+          "$HZ_TOOLS/blender/blender" -b SUPERHERO_FIGHT_V2.blend --python-exit-code 1 --python scripts/render_preview.py -- \
             --frames "${{ github.event.inputs.preview_frames }}" --out preview --res 1280x720 --samples 16 --jpeg
 
       - name: Upload look-test frames
@@ -75,7 +100,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: blender-project
-          path: SUPERHERO_FIGHT.blend
+          path: SUPERHERO_FIGHT_V2.blend
           compression-level: 1
           retention-days: 7
 
@@ -87,7 +112,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        chunk: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        chunk: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
     steps:
       - uses: actions/checkout@v4
 
@@ -105,17 +130,17 @@ jobs:
       - name: Render frames chunk ${{ matrix.chunk }}
         run: |
           CHUNK=${{ matrix.chunk }}
-          START=$(( CHUNK * 30 + 1 ))
-          END=$(( START + 29 ))
-          echo "chunk ${{ matrix.chunk }}: frames $START..$END samples $SAMPLES"
-          "$HZ_TOOLS/blender/blender" -b SUPERHERO_FIGHT.blend --python-exit-code 1 --python scripts/render_frames.py -- \
+          START=$(( CHUNK * 20 + 1 ))
+          END=$(( START + 19 ))
+          echo "chunk $CHUNK: frames $START..$END samples $SAMPLES"
+          "$HZ_TOOLS/blender/blender" -b SUPERHERO_FIGHT_V2.blend --python-exit-code 1 --python scripts/render_frames.py -- \
             --start "$START" --end "$END" --out frames --samples "$SAMPLES" --res 1280x720 --threads 4
 
       - name: Check chunk frame count
         run: |
           n=$(ls frames/frame_*.png 2>/dev/null | wc -l)
           echo "frames in chunk: $n"
-          test "$n" -eq 30
+          test "$n" -eq 20
 
       - name: Upload frames chunk ${{ matrix.chunk }}
         uses: actions/upload-artifact@v4
@@ -145,16 +170,16 @@ jobs:
         run: |
           command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
 
-      - name: Encode and validate FINAL_VIDEO.mp4
-        run: bash scripts/encode.sh frames FINAL_VIDEO.mp4
+      - name: Encode and validate FINAL_VIDEO_V2.mp4
+        run: bash scripts/encode.sh frames FINAL_VIDEO_V2.mp4
 
       - name: Upload final deliverable
         uses: actions/upload-artifact@v4
         with:
-          name: final-video
+          name: final-video-v2
           path: |
-            FINAL_VIDEO.mp4
-            FINAL_VIDEO.ffprobe.txt
+            FINAL_VIDEO_V2.mp4
+            FINAL_VIDEO_V2.ffprobe.txt
           retention-days: 30
 
   release:
@@ -166,7 +191,7 @@ jobs:
       - name: Download final video artifact
         uses: actions/download-artifact@v4
         with:
-          name: final-video
+          name: final-video-v2
           path: release
 
       - name: Download Blender project artifact
@@ -175,19 +200,26 @@ jobs:
           name: blender-project
           path: release
 
-      - name: Publish GitHub Release v1.0 (free delivery)
+      - name: Download animation QA frames artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: anim-qa-frames
+          path: release/anim_qa
+
+      - name: Publish GitHub Release v2.0 (free delivery)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0
-          name: "HOLLYWOOD ZERO-BUDGET — Superhero Fight (final film)"
+          tag_name: v2.0
+          name: "HOLLYWOOD ZERO-BUDGET — Superhero Fight V2 (animation remake)"
           body: |
             15 s, 1280x720, 24 fps, H.264. Rendered with Blender 4.2 LTS (Cycles CPU) on free GitHub Actions runners.
 
-            - `FINAL_VIDEO.mp4` — the finished film
-            - `SUPERHERO_FIGHT.blend` — the complete editable Blender project (textures packed)
-            - `FINAL_VIDEO.ffprobe.txt` — stream validation report
+            - `FINAL_VIDEO_V2.mp4` — the finished film (V2 choreography)
+            - `SUPERHERO_FIGHT_V2.blend` — the complete editable Blender project (textures packed)
+            - `FINAL_VIDEO_V2.ffprobe.txt` — stream validation report
+            - `anim_qa/` — 9 studio test renders of the key fight poses
           files: |
-            release/FINAL_VIDEO.mp4
-            release/FINAL_VIDEO.ffprobe.txt
-            release/SUPERHERO_FIGHT.blend
+            release/FINAL_VIDEO_V2.mp4
+            release/FINAL_VIDEO_V2.ffprobe.txt
+            release/SUPERHERO_FIGHT_V2.blend
           fail_on_unmatched_files: true

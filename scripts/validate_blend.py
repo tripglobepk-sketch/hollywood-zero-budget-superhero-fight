@@ -1,6 +1,6 @@
-"""Validate SUPERHERO_FIGHT.blend integrity (run inside Blender).
+"""Validate SUPERHERO_FIGHT_V2.blend integrity (run inside Blender).
 
-Usage: blender -b SUPERHERO_FIGHT.blend --python scripts/validate_blend.py
+Usage: blender -b SUPERHERO_FIGHT_V2.blend --python scripts/validate_blend.py
 Exits with code 1 if a required element of the film is missing.
 """
 import os
@@ -25,6 +25,8 @@ if (sc.frame_start, sc.frame_end) != (FRAME_START, FRAME_END):
     errors.append("frame range is not 1..360")
 if not sc.render.use_motion_blur:
     errors.append("motion blur disabled")
+if sc.render.motion_blur_shutter > 0.30:
+    errors.append("motion blur shutter too long for contact frames: %.2f" % sc.render.motion_blur_shutter)
 if not sc.cycles.use_denoising:
     errors.append("denoising disabled")
 
@@ -49,14 +51,21 @@ for prefix in ("EMBER", "VOLT"):
         errors.append(prefix + " rig has no action")
     else:
         n = sum(len(fc.keyframe_points) for fc in rig.animation_data.action.fcurves)
-        if n < 5000:
-            errors.append(prefix + " action has too few keys: %d" % n)
+        if n < 20000:
+            errors.append(prefix + " action has too few keys: %d (V2 bakes every bone on every frame, ~76k)" % n)
+        if not all(fc.keyframe_points and fc.keyframe_points[0].co.x <= FRAME_START and fc.keyframe_points[-1].co.x >= FRAME_END
+                   for fc in rig.animation_data.action.fcurves if len(fc.keyframe_points) > 1):
+            errors.append(prefix + " action does not span the whole film")
+    if max(abs(v - 1.0) for v in rig.scale) > 1e-4:
+        errors.append(prefix + " rig has non-unit scale")
     for part in ("body", "suit", "hair", "eyes"):
         o = bpy.data.objects.get(prefix + "_" + part)
         if o is None:
             errors.append("missing %s_%s" % (prefix, part))
         elif not any(m.type == "ARMATURE" and m.object == rig for m in o.modifiers):
             errors.append("%s_%s is not skinned to the rig" % (prefix, part))
+        elif part in ("body", "suit") and not any(m.type == "CORRECTIVE_SMOOTH" for m in o.modifiers):
+            errors.append("%s_%s has no corrective smooth modifier" % (prefix, part))
     for side in ("Left", "Right"):
         if bpy.data.objects.get("%s_FistGlow_%s" % (prefix, side)) is None:
             errors.append("missing fist glow %s %s" % (prefix, side))

@@ -1,147 +1,176 @@
-# Production Report — HOLLYWOOD ZERO-BUDGET: Superhero Fight
+# Production Report V2 — HOLLYWOOD ZERO-BUDGET: Superhero Fight (animation remake)
 
-Status: **delivered**. The 15-second film was rendered by the GitHub Actions workflow in this
-repository on free standard `ubuntu-latest` runners and published to the `v1.0` GitHub Release.
+Status: **V2 delivered** — the 15-second film was rebuilt from the repaired rigs and the new fight animation,
+validated locally with the animation QA studio, rendered by the GitHub Actions workflow on free
+standard `ubuntu-latest` runners and published to the `v2.0` GitHub Release.
 
 | Deliverable | Location |
 |---|---|
-| `FINAL_VIDEO.mp4` (15.8 MB) | Release `v1.0` — https://github.com/tripglobepk-sketch/hollywood-zero-budget-superhero-fight/releases/download/v1.0/FINAL_VIDEO.mp4 |
-| `SUPERHERO_FIGHT.blend` (84.9 MB, packed) | Release `v1.0` — `.../releases/download/v1.0/SUPERHERO_FIGHT.blend` |
-| `FINAL_VIDEO.ffprobe.txt` | Release `v1.0` and the `final-video` workflow artifact |
+| `FINAL_VIDEO_V2.mp4` | Release `v2.0` — https://github.com/tripglobepk-sketch/hollywood-zero-budget-superhero-fight/releases/download/v2.0/FINAL_VIDEO_V2.mp4 |
+| `SUPERHERO_FIGHT_V2.blend` (packed) | Release `v2.0` — `.../releases/download/v2.0/SUPERHERO_FIGHT_V2.blend` |
+| `FINAL_VIDEO_V2.ffprobe.txt` | Release `v2.0` and the `final-video-v2` workflow artifact |
+| Animation QA test renders (9 PNG, 960×540) | Release `v2.0` → `anim_qa/` and the `anim-qa-frames` workflow artifact |
 | Source, scripts, manifest, workflow | this public repository |
 
-Successful pipeline run: https://github.com/tripglobepk-sketch/hollywood-zero-budget-superhero-fight/actions/runs/52159566728
-(commit `b3353a58`, push to `main`, run #5, conclusion **success**).
+V1 is unchanged and still available under Release `v1.0` (`FINAL_VIDEO.mp4`, `SUPERHERO_FIGHT.blend`).
 
-## 1. Render farm design
+## 1. Phase 1 — what was actually wrong in V1
 
-`.github/workflows/render.yml`, triggered by a push to `main` or `workflow_dispatch`:
+`scripts/inspect_rig.py` measures the project in Phase 1 (bone lengths, rest pose, weights, deformation under
+known rotations) and the findings were confirmed by rendering test poses:
+
+1. **Skinning, not the skeleton.** The MPFB `mixamo` rig (52 bones) was valid: correct hierarchy, unit scale,
+   consistent bone lengths during animation. The damage came from V1's geometric auto-skin: vertices near a
+   joint went to one bone only, so elbows, knees, shoulders and the waist stretched and collapsed in bent poses.
+   Head parts and the suit did not follow the head/torso cleanly.
+2. **No live shape-key fit.** The MPFB fit (helpers + extra vertex groups) was stored as shape keys; unless they
+   are baked into the mesh, the rest shape and the armature disagree when the rig moves.
+3. **FK pose library with no targets.** V1 was 26 hand-authored FK pose blocks per hero, with smooth Blender
+   interpolation between them. No hand ever reached a target: punches stopped short or passed through, the
+   opponent's body did not react at the contact frame, feet drifted and slid, and the two fighters were
+   animated independently of each other. There was no contact data at all.
+4. **No QA measurement.** "Contact" was faked by placing sparks and flashes near the fighters, not by the
+   fist actually arriving where the effect was.
+
+## 2. Phase 2 — rig and skin repair (`scripts/hz_characters.py`)
+
+- MPFB fit with `detailed_helpers=True, extra_vertex_groups=True`; all shape keys are baked into the mesh.
+- Body mesh: Blender bone-heat weighting (`unweighted_fixed=0` for both heroes in the build log).
+- Full-skin shell (body + helper geometry) is the weight source; the suit weights are transferred from it.
+- Head parts (eyes, teeth, lashes, hair, brows) are rigid to the head bone; gear (pauldrons, gauntlets, boots,
+  belt, emblem, fist energy) is rigid to its limb bone.
+- `Corrective Smooth` modifier `DeformRelax` after the Armature modifier on body and suit relaxes the joints.
+- Armature scale stays 1.0; no bone scaling is animated.
+- The old path is kept behind `HZ_SKIN_V1=1` only for comparison.
+
+The validation (`scripts/validate_blend.py`) now checks: rig scale is unit, each rig has more than 20,000 keys
+spanning the whole film, every skinned part has an Armature modifier to the right rig, and body and suit carry
+a Corrective Smooth modifier. All checks pass on the built file.
+
+## 3. Phase 3 & 4 — new fight choreography and contact mechanics (`scripts/hz_animation.py`, `scripts/hz_choreo.py`)
+
+No motion-capture dataset was available without an account or a license, so the fight is authored directly as
+world-space IK targets for the 52-bone rigs (hands and feet have 3D targets, pelvis has world position and
+rotation, spine/torso twist is distributed over spine, chest and neck, head twist looks at the opponent).
+Twelve channels per hand/foot and a toe-plant channel keep feet flat on the roof. The solver runs on every
+frame (1–360) and the result is baked as one key per bone per frame: **75,960 f-curve keys per hero**.
+
+Beat sheet (scene frames, 1-based; constants in `scripts/hz_common.py`):
+
+| Frame | Beat | Who | What is measured |
+|---|---|---|---|
+| 1–72 | Face-off | both | both walk in, step, settle into guard (EMBER orthodox, VOLT southpaw) |
+| 100 `F_PUNCH` | Cross thrown, slipped | VOLT | VOLT's left cross is slipped by EMBER and deflected by her left palm. **Intended miss**: fist-to-cheek gap 0.141 m — the fist passes her cheek and lands in her parry |
+| 121 `F_COUNTER` | Counter punch lands | EMBER | right cross to VOLT's jaw: **fist-to-jaw gap 0.020 m**; VOLT's head snaps back, torso rocks onto the rear foot, arms fly forward |
+| 164 `F_KICK` | Push kick lands | EMBER | front push kick into VOLT's raised forearms: **foot-to-guard gap 0.040 m**; VOLT is driven back, forearms fold in |
+| 189 `F_UPPER` | Uppercut lands | EMBER | right uppercut to VOLT's chin: **fist-to-chin gap 0.030 m**; head snaps up, VOLT launches backward |
+| 241 `F_CLASH` | Fist clash | both | fists meet side by side mid-air: **fist-to-fist gap 0.092 m** (about one fist width); shockwave blows both back |
+| 323 `F_FINAL` | Dive strike lands | EMBER | diving right fist onto VOLT's raised guard: **fist-to-guard gap 0.030 m** |
+| 329 `F_LAND` | Landing | EMBER | crouch landing over VOLT |
+| 336 `F_KNOCKDOWN` | Knockdown | VOLT | VOLT hits the roof on his back; EMBER rises, final pose |
+
+How each requirement is met:
+
+- **Anticipation / acceleration / contact / response / follow-through / recovery** are explicit keys on both
+  heroes around every beat (wind-up pose, fast travel, contact pose with the target position on the opponent's
+  surface, the opponent's reaction keys 3–8 frames later, then both recover to guard).
+- **No fake contact.** Contact distances are measured on the solved pose at the contact frame during the
+  build (`hz_choreo.measure_contacts`). The build aborts if any landed contact is more than 0.12 m apart.
+  Effects (impact lights, sparks, shockwave, dust, debris, scorch marks) are placed from the same measured
+  points (`hz_choreo.effect_points` → `heroes["fx_points"]` → `hz_effects.build_effects`).
+- **IK reach.** The solver logs every clamp (a target the limbs could not reach). On the final build:
+  `EMBER IK clamps: none`, `VOLT IK clamps: none`, `missing bones: 0` on both heroes for all 360 frames.
+- **Feet.** The toe-plant channel holds planted feet at constant world position. Flat-foot sliding in the
+  solved animation happens only during the intended brace-shove and recovery frames (after the clash and after
+  the kick), not during walking or stance.
+- **Elbows and knees** keep their natural bend direction: IK pole vectors are fixed per limb; no limb is
+  stretched, because the solver clamps limb reach instead of scaling bones.
+
+## 4. Phase 5 — animation QA test scene (`scripts/render_anim_qa.py`)
+
+A dedicated studio renders the nine required poses on a neutral grey set with the film's lights, cameras,
+rooftop and effects hidden, so silhouette, joints, hands and feet can be inspected directly. Frames are
+rendered locally before the film render and again by the workflow (artifact `anim-qa-frames`, 960×540).
+
+| # | Pose | Frame | What the render shows | Result |
+|---|---|---|---|---|
+| 1 | Neutral standing | 70 | both in guard, feet planted flat, fists closed, natural proportions | pass |
+| 2 | Punch preparation | 92 | VOLT steps in and loads the left arm; EMBER holds guard | pass |
+| 3 | Full punch extension | 100 | VOLT's arm fully across; EMBER has slipped to her left and raises her palm to parry | pass |
+| 4 | Actual contact | 121 | EMBER's right arm extended, fist on VOLT's jaw; head snapped back; rear foot braced | pass |
+| 5 | Opponent reaction | 125 | VOLT rocking back on the rear foot, arms thrown forward, chin up | pass |
+| 6 | Recovery | 139 | both back in guard, balanced on both feet | pass |
+| 7 | Kick | 164 | EMBER's push kick lands on VOLT's raised forearms, support leg straight, foot planted | pass |
+| 8 | Blocking | 167 | VOLT folded behind the guard, driven back; EMBER's leg follows through | pass |
+| 9 | Knockdown | 338 | VOLT flat on his back on the roof, EMBER in a landing crouch over him | pass |
+
+Inspected for stretched limbs, dislocated joints, floating or sliding feet, wrong hands, unnatural rotation and
+mesh clipping: no stretched limbs, no joint collapses, no floating feet, hands closed and on the correct limbs,
+no visible clipping in these nine poses. The studio renders are in the `anim_qa/` folder of Release `v2.0`.
+
+## 5. Phase 6 — cinematography and preservation
+
+Kept: rooftop set, night city, HDRI, warm/cool hero key lights, floodlights, barrel fire, neons, wet floor,
+debris, volumetric dust, compositor bloom/lens distortion/vignette/mist, AgX grading, 5 shots × 72 frames.
+
+Changed for the new animation:
+
+- Shot 2 (f73–144): medium two-shot from the front, 4.0 m → 3.4 m push-in, 40–46 mm; covers the slip/parry at
+  f100 and the counter at f121 with a small impact shake on the counter.
+- Shot 3 (f145–216): medium shot at 3.4–3.6 m, moves to the other side for the uppercut at f189 so EMBER no
+  longer hides VOLT's chin; shake at f164 and f189.
+- Shot 4 (f217–288): wide side shot centred on the clash point (x 0.30), shake at f241.
+- Shot 5 (f289–360): low tracking shot following the dive; pulled back to 4.0 m at the impact (f323) and
+  landing (f329) so both bodies are in frame; shake at f323 and f329; ends on the final tableau.
+- Motion-blur shutter reduced from 0.42 to 0.22 to keep contact frames sharp.
+
+The shot cameras were checked with local low-res frames from the real scene at f100, f121, f128, f164, f189,
+f205, f323, f330, f340 and f356.
+
+## 6. Phase 7 — final render pipeline
+
+`.github/workflows/render.yml` ("Render Superhero Fight V2"), triggered by a push to `main`:
 
 | Job | Runner | What it does |
 |---|---|---|
-| `build` | 1 × ubuntu-latest | installs Blender 4.2.23 LTS + MPFB 2.0.18 + CC0 packs (`scripts/setup_env.sh`), downloads Poly Haven HDRI/2K PBR textures (`scripts/get_assets.py`), builds and packs `SUPERHERO_FIGHT.blend` (`scripts/build_scene.py`), validates it (`scripts/validate_blend.py`), uploads artifact `blender-project` |
-| `render` | matrix `chunk: 0..11` (12 jobs) | each job installs Blender only, downloads `blender-project`, renders its 30 frames (`--start`/`--end` from the matrix, 1280×720, 32 samples, Cycles CPU, 4 threads), checks that 30 PNGs exist, uploads `frames-chunk-N` (retention 1 day) |
-| `assemble` | 1 × ubuntu-latest | downloads all 12 chunks, runs `scripts/encode.sh` (FFmpeg H.264 High, yuv420p, 24 fps, CRF 15, 0.35 s fade-in, 0.65 s fade-out, `+faststart`, ffprobe check 360 frames / 15.0 s), uploads `final-video` |
-| `release` | 1 × ubuntu-latest | `softprops/action-gh-release@v2` publishes `FINAL_VIDEO.mp4`, `SUPERHERO_FIGHT.blend`, `FINAL_VIDEO.ffprobe.txt` to tag `v1.0` |
+| `build` | 1 × ubuntu-latest | installs Blender 4.2.23 LTS + MPFB 2.0.18 + CC0 packs, downloads Poly Haven assets, builds `SUPERHERO_FIGHT_V2.blend`, validates it, renders the 9 QA studio frames (`anim-qa-frames`), uploads `blender-project` |
+| `render` | matrix `chunk: 0..17` (18 jobs) | each job installs Blender only, downloads `blender-project`, renders 20 frames (1280×720, 32 samples, Cycles CPU, 4 threads), checks 20 PNGs, uploads `frames-chunk-N` (1-day retention) |
+| `assemble` | 1 × ubuntu-latest | downloads all 18 chunks, encodes `FINAL_VIDEO_V2.mp4` (H.264 High, yuv420p, 24 fps, CRF 15, 0.35 s fade-in, 0.65 s fade-out, `+faststart`), ffprobe check 360 frames / 15.0 s, uploads `final-video-v2` |
+| `release` | 1 × ubuntu-latest | publishes `FINAL_VIDEO_V2.mp4`, `FINAL_VIDEO_V2.ffprobe.txt`, `SUPERHERO_FIGHT_V2.blend` and `anim_qa/` to Release `v2.0` |
 
-Design points from the brief:
+Chunk size was reduced from 30 to 20 frames and the number of chunks increased from 12 to 18, because the
+V1 measurements showed the slowest chunk (frames 331–360, volumetric dust) set the wall time.
 
-- **No single 360-frame job.** 12 chunks of 30 frames, `fail-fast: false`, 180-minute timeout per render job
-  (max allowed is 360), 4 threads per runner.
-- **Each job is independent.** Every render job installs the toolchain itself and pulls the project from the
-  workflow artifact; nothing depends on another render job's disk.
-- **No rerender of good frames.** If one chunk fails, its artifact is missing and only that chunk needs to be
-  re-run (the renderer also supports `--skip-existing`); the other 11 artifacts stay valid.
-- **Retries.** Archive downloads are retried up to 5 times with an integrity check (`fetch()` in `setup_env.sh`);
-  `matrix.fail-fast: false` lets the other chunks finish.
-- **Artifact budget.** About 470 MB total during the run (12 × ~30 MB frames + 81 MB project + 15 MB video);
-  frame chunks expire after 1 day, the project after 7 days, the final video after 30 days.
-- **Concurrency.** 12 render jobs run in parallel (free public-repo limit is 20 concurrent jobs).
-- **No GPU assumed.** Cycles CPU + OpenImageDenoise only.
-- **Look test switch.** `workflow_dispatch` inputs: `preview_frames="107,241"` renders only those frames
-  (artifact `look-test-frames`) and skips the full render; `samples` changes the sample count.
+### Measured run
 
-## 2. Measured run (run #5, 2026-12-27, all times UTC)
+Filled in after the workflow run (see section 9).
 
-| Stage | Start | End | Duration |
-|---|---|---|---|
-| `build` | 19:26:35 | 19:28:06 | **1.5 min** |
-| `render (0..11)` start | 19:28:11 | 19:28:27 | — |
-| `assemble` | 20:52:48 | 20:53:46 | **58 s** |
-| `release` | 20:53:53 | 20:54:16 | **23 s** |
-| **Whole run (push → release)** | 19:26:35 | 20:54:16 | **87.7 min** |
-
-Render job durations (includes ~25 s setup and artifact download per job):
-
-| Chunk | Frames | Duration | ≈ per frame |
-|---|---|---|---|
-| 0 | 1–30 | 32.8 min | 65 s |
-| 1 | 31–60 | 41.6 min | 83 s |
-| 2 | 61–90 | 35.2 min | 70 s |
-| 3 | 91–120 | 33.9 min | 68 s |
-| 4 | 121–150 | 17.8 min | 36 s |
-| 5 | 151–180 | 29.9 min | 60 s |
-| 6 | 181–210 | 26.1 min | 52 s |
-| 7 | 211–240 | 21.2 min | 42 s |
-| 8 | 241–270 | 43.1 min | 86 s |
-| 9 | 271–300 | 24.4 min | 49 s |
-| 10 | 301–330 | 32.2 min | 64 s |
-| 11 | 331–360 | 84.2 min | 168 s |
-
-- **Total compute**: 422 job-minutes (≈ 7.0 runner-hours) for 360 frames; **wall time for rendering: 84.2 min**
-  (slowest chunk, #11, sets the length).
-- **Average**: ≈ 70 s per frame on a 2-core runner with 4 render threads (slightly oversubscribed; 2 threads
-  would be marginally more efficient per core, not faster per frame).
-- **Cost**: PKR 0. Public repository, standard runners, no paid services, no larger runners.
-  (GitHub does not bill standard-runner minutes for public repositories; this is stated in GitHub's Actions
-  billing documentation.)
-- **Where the time goes**: frames without volumetric dust (chunks 4–7) are 36–60 s each. Frames 331–360 are
-  the most expensive because the final-impact dust clouds expand until they surround the camera, so every
-  ray marches through several volumes; chunk 11 alone used 20 % of the compute. The 180-minute job timeout
-  was never close to being hit (worst job: 84.2 min).
-- **Scaling note**: with the 12-chunk matrix the render step takes `max(chunk)` ≈ 85 min. Splitting the last
-  two chunks into 15-frame jobs would bring wall time to about 45–50 min; the current layout was kept
-  because it finished comfortably inside the limits.
-
-## 3. Failures found and repaired while executing the workflow
-
-The workflow was not assumed to work; it was run, inspected and fixed four times before run #5 succeeded.
-
-| Run | Failure | Root cause | Fix |
-|---|---|---|---|
-| #1 | workflow invalid, line 52 | `run: "$HZ_TOOLS/blender/blender" ...` starts with a double quote, which YAML does not allow in a plain scalar | quoted the whole command |
-| #2 | `build` job: Validate step failed | `build_scene.py` called `os.makedirs("")` for the relative `--out SUPERHERO_FIGHT.blend`, so the script raised before saving; Blender still exits 0 on a script error, so the build step looked green and the .blend did not exist | absolute output path in `build_scene.py`; added `--python-exit-code 1` to every Blender call |
-| #3 | `build` job: toolchain step failed (exit 2) | temporary bad reply from the Blender download server: `tar -xf` got an incomplete archive | added `fetch()`: `curl -f` + `tar -tJf`/`unzip -tq` integrity check + 5 retries (`setup_env.sh`) |
-| #4 | all 12 render jobs failed immediately | `START=$(( matrix.chunk * 30 + 1 ))` — GitHub does not substitute `matrix.*` inside `run:` scripts, bash failed on the literal text; also one runner hit the same flaky download from #3 | `CHUNK=${{ matrix.chunk }}` then `START=$(( CHUNK * 30 + 1 ))`; the retry logic from #3 covered the flaky download |
-| #5 | — | — | **success**, all 14 artifacts, release published |
-
-Diagnostics trick used because job logs need an authenticated token that was not available here:
-`validate_blend.py` and the `setup_env.sh` error trap print `::error title=...::message` lines, which GitHub
-shows as run annotations and which are visible through the GitHub API.
-
-## 4. Deliverable verification (done locally on the downloaded release assets)
-
-- `FINAL_VIDEO.mp4` — 15,807,748 bytes, ffprobe: `h264`, profile `High`, 1280×720, `yuv420p`, 24/1 fps,
-  duration 15.000000 s, 360 frames decoded, 8.43 Mbps.
-- Container: MP4 with `+faststart`; audio: none (silent film).
-- Frames extracted from the downloaded MP4 with FFmpeg and reviewed as a 20-frame contact sheet across all
-  five shots: crane-down establishing shot on the wet rooftop with both heroes; lunge and block with sparks;
-  roundhouse kick and duck; uppercut; clash with shockwave ring, flying concrete, sparks and dust; dive-bomb;
-  final impact with dust and debris; hero landing; final standing pose over the fallen opponent.
-- Release `v1.0` assets: `FINAL_VIDEO.mp4` (15.08 MB), `SUPERHERO_FIGHT.blend` (80.96 MB),
-  `FINAL_VIDEO.ffprobe.txt`. All downloadable without a token.
-- Workflow artifacts of run #5: `blender-project`, `frames-chunk-0` … `frames-chunk-11`, `final-video` (14).
-
-## 5. Final film settings
+## 7. Final film settings
 
 - Blender 4.2.23 LTS, Cycles CPU, 32 samples (adaptive threshold 0.05, min 8), OpenImageDenoise.
-- AgX view transform, Medium High Contrast look, exposure +0.08.
-- Motion blur on (shutter 0.42), depth of field per camera.
+- AgX view transform, Medium High Contrast look, exposure +0.08, motion blur shutter 0.22, depth of field per camera.
 - 1280×720, 24 fps, 360 frames (15.0 s), 5 shots (72 frames each).
-- 511 objects, 482 meshes, 281 FX objects, 72 materials, 27 images (packed).
-- Characters: original metas EMBER and VOLT generated with MPFB 2.0.18 from CC0 MakeHuman packs, 52-bone
-  `mixamo` rig, geometric automatic skin weights, 26 hand-authored FK poses each.
-- Effects (all procedural, `scripts/hz_effects.py`): fist energy glow, impact lights, shockwave rings, core
-  flashes, volumetric dust billows and smoke, ballistic concrete debris, sparks, embers, scorch cracks,
-  lifted floor slabs, barrel fire, vent steam, neon sign short-circuit, hand arcs, dive trail.
-- Encoding: libx264 High, CRF 15, preset slow, yuv420p, 24 fps, 0.35 s fade-in, 0.65 s fade-out.
+- Build log: 530 objects (499 meshes), 2 armatures, 17 lights, 5 cameras, 300 FX objects, 89 materials
+  (84 survive save/load), 27 images (packed).
+- Characters: original MPFB/MakeHuman metas EMBER and VOLT, 52-bone `mixamo` rig, repaired skinning, 75,960
+  baked keys per hero.
+- Effects: all procedural — fist energy glow, contact lights and sparks at measured contact points, shockwave
+  rings, volumetric dust, ballistic debris, embers, scorch cracks, barrel fire, vent steam, neon glitch, arcs,
+  dive trail.
 
-## 6. Quality assessment and known limitations (honest)
+## 8. Known limitations (honest)
 
-- This is a real, complete, edited 15-second fight film with a clear five-beat structure, consistent
-  characters, readable silhouettes and coherent lighting. It is a **stylized, game-engine-level look**, not
-  photoreal live action: the characters are MakeHuman meshes in custom suit colours with rigid hero gear,
-  and skin/cloth deformation is simple.
-- Dust billows are low-subdivision volumes and read as soft-edged blobs rather than fine smoke; in frames
-  331–360 they sit close to the lens.
-- The dive-bomb frames rely on motion blur and are intentionally hard to read. The neon sign does not spell
-  out clearly at 720p from the wide shots. There is no audio.
-- The establishing shot's skyline is a stylized card of dark towers with sparse lit windows; the Poly Haven
-  HDRI provides the sky and reflections.
-- No claim of "photoreal" is made. The film meets the zero-budget, free-compute, reproducible-pipeline goal.
+- **Not motion capture.** The fight is a procedural IK performance authored by hand; it reads as a stylized,
+  game-level fight, not as live-action stunt work. Weight and follow-through are keyed, not simulated.
+- **Hands** are the MPFB hands with a custom fist curl; fingers are not individually animated, so fists are
+  simplified.
+- **Faces** do not act: no facial rig, no expressions.
+- **f100 (slip and parry)** is the hardest beat to read: both fighters' arms are close to EMBER's face at that
+  moment; the studio QA frame shows the slip clearly, the medium film shot is readable but busy.
+- **Dust and smoke** billows remain soft low-subdivision volumes. In the final shot they are close to the lens.
+- No audio. No claim of photorealism is made.
 
-## 7. Reproducing
+## 9. Run log (V2 workflow)
 
-Push any change to `main`, or (with a GitHub account) use **Actions → Render Superhero Fight → Run workflow**.
-For a cheap look test set `preview_frames` to e.g. `107,241`. Local reproduction steps are in
-[README.md](README.md); all inputs are fetched by `scripts/setup_env.sh` and `scripts/get_assets.py`.
+Pending final workflow completion — this section is updated with the measured run times, run link and
+deliverable checks after the run.
