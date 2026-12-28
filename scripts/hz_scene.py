@@ -1,6 +1,6 @@
-"""Scene dressing: HDRI world, cinematic lighting, five animated cameras with
-depth of field, compositor (bloom, lens distortion, vignette, mist haze),
-AgX colour grading and final Cycles render settings."""
+"""Scene dressing: HDRI world with volumetric haze, cinematic lighting, five
+animated cameras with depth of field, compositor (bloom, lens distortion,
+vignette), AgX colour grading and final Cycles render settings."""
 import math
 import os
 import random
@@ -8,8 +8,7 @@ import random
 import bpy
 from mathutils import Euler, Vector
 
-from hz_animation import EMBER_KEYS, VOLT_KEYS
-from hz_common import (ASSETS, F_CLASH, F_FINAL, F_LAND, FPS, FRAME_END, FRAME_START, RES_X, RES_Y, SHOTS,
+from hz_common import (ASSETS, EMBER_KEYS, VOLT_KEYS, F_CLASH, F_COUNTER, F_FINAL, F_KICK, F_LAND, F_PUNCH, F_UPPER, FPS, FRAME_END, FRAME_START, RES_X, RES_Y, SHOTS,
                        get_collection, look_at_euler)
 
 # ----------------------------------------------------------------------------
@@ -168,38 +167,43 @@ def _shake(f, impacts, seed=0):
 
 # shot definitions: camera location keys, target keys, lens keys, fstop, impacts [(frame, amplitude)]
 CAM_DEFS = {
+    # Shot 1: crane down from a high wide while both fighters walk in, ending in a medium two-shot.
     "CAM_01_Establishing": dict(
-        loc=[(1, (6.4, -6.6, 5.6)), (24, (4.0, -6.2, 4.0)), (48, (1.7, -5.6, 2.3)), (72, (0.3, -5.5, 1.55))],
-        tgt=[(1, (0.2, 0.0, 1.3)), (36, (0.2, 0.0, 1.15)), (72, (0.05, 0.0, 1.05))],
-        lens=[(1, 26.0), (36, 29.0), (72, 36.0)], fstop=4.0, impacts=[], drift=0.02),
+        loc=[(1, (5.4, -6.8, 5.0)), (24, (3.4, -6.0, 3.4)), (48, (1.5, -5.2, 2.1)), (72, (0.25, -4.3, 1.5))],
+        tgt=[(1, (0.0, 0.0, 1.2)), (36, (0.0, 0.0, 1.1)), (72, (0.0, 0.0, 1.05))],
+        lens=[(1, 26.0), (36, 30.0), (72, 38.0)], fstop=4.0, impacts=[], drift=0.02),
+    # Shot 2: medium shot of the exchange: VOLT's cross is slipped (f100), EMBER's counter lands (f121).
     "CAM_02_FirstAttack": dict(
-        loc=[(73, (1.6, -5.6, 1.05)), (92, (0.9, -4.8, 0.95)), (107, (0.35, -4.1, 0.88)),
-             (122, (-0.4, -4.0, 0.9)), (144, (-0.9, -4.2, 0.95))],
-        tgt=[(73, (0.3, 0.0, 1.05)), (92, (-0.1, 0.0, 1.05)), (107, (-0.55, 0.0, 1.12)),
-             (122, (-0.3, 0.0, 1.0)), (144, (-0.2, 0.0, 1.05))],
-        lens=[(73, 40.0), (92, 46.0), (107, 52.0), (122, 50.0), (144, 50.0)], fstop=2.8,
-        impacts=[(107, 0.018)], drift=0.012),
+        loc=[(73, (-0.15, -4.0, 1.15)), (94, (-0.25, -3.6, 1.18)), (100, (-0.30, -3.45, 1.2)),
+             (110, (-0.10, -3.4, 1.18)), (121, (0.12, -3.35, 1.16)), (132, (0.18, -3.5, 1.18)), (144, (0.22, -3.7, 1.2))],
+        tgt=[(73, (0.0, 0.0, 1.15)), (94, (-0.2, 0.0, 1.18)), (100, (-0.3, 0.0, 1.2)), (110, (-0.1, 0.0, 1.2)),
+             (121, (0.1, 0.0, 1.24)), (132, (0.22, 0.0, 1.18)), (144, (0.25, 0.0, 1.15))],
+        lens=[(73, 40.0), (94, 44.0), (100, 46.0), (122, 46.0), (144, 42.0)], fstop=2.8,
+        impacts=[(F_COUNTER, 0.024)], drift=0.012),
+    # Shot 3: push kick to the guard (f164), then the uppercut lands (f189) and VOLT is launched.
     "CAM_03_Counterattack": dict(
-        loc=[(145, (1.9, -3.9, 1.15)), (164, (1.3, -3.5, 0.9)), (176, (0.4, -3.6, 1.0)),
-             (189, (-0.5, -3.7, 1.0)), (204, (-0.9, -4.6, 1.05)), (216, (-0.8, -4.9, 1.0))],
-        tgt=[(145, (0.45, 0.0, 1.05)), (164, (0.65, 0.0, 1.1)), (176, (0.55, 0.0, 1.08)),
-             (189, (0.98, 0.0, 1.12)), (204, (1.95, 0.0, 0.98)), (216, (2.0, 0.0, 0.95))],
-        lens=[(145, 46.0), (164, 50.0), (176, 50.0), (189, 52.0), (204, 44.0), (216, 42.0)], fstop=2.8,
-        impacts=[(164, 0.012), (189, 0.03), (204, 0.02)], drift=0.012),
+        loc=[(145, (0.45, -4.0, 1.15)), (157, (0.30, -3.7, 1.1)), (164, (0.25, -3.55, 1.08)),
+             (178, (-0.15, -3.6, 1.05)), (189, (-0.30, -3.45, 1.1)), (200, (0.10, -3.8, 1.1)), (216, (0.35, -4.1, 1.15))],
+        tgt=[(145, (0.25, 0.0, 1.15)), (157, (0.2, 0.0, 1.12)), (164, (0.25, 0.0, 1.12)), (178, (0.45, 0.0, 1.1)),
+             (189, (0.48, 0.0, 1.22)), (200, (0.70, 0.0, 1.1)), (216, (0.75, 0.0, 1.12))],
+        lens=[(145, 42.0), (164, 46.0), (178, 46.0), (189, 46.0), (200, 42.0), (216, 40.0)], fstop=2.8,
+        impacts=[(F_KICK, 0.016), (F_UPPER, 0.032)], drift=0.012),
+    # Shot 4: wide side shot of the charge and the fist clash (f241) that blows both fighters back.
     "CAM_04_Destruction": dict(
-        loc=[(217, (0.5, -6.3, 1.35)), (232, (0.35, -5.8, 1.0)), (241, (0.25, -5.9, 0.78)),
-             (250, (0.3, -6.6, 0.7)), (270, (0.35, -6.8, 0.8)), (288, (0.4, -6.5, 0.9))],
-        tgt=[(217, (1.4, 0.0, 1.2)), (232, (0.6, 0.0, 1.2)), (241, (0.3, 0.0, 1.25)),
-             (250, (0.25, 0.0, 1.35)), (270, (0.2, 0.0, 1.3)), (288, (0.2, 0.0, 1.25))],
-        lens=[(217, 30.0), (232, 28.0), (241, 26.0), (250, 26.0), (288, 28.0)], fstop=4.0,
-        impacts=[(241, 0.085), (247, 0.03)], drift=0.015),
+        loc=[(217, (0.30, -4.8, 1.30)), (233, (0.30, -4.4, 1.18)), (241, (0.30, -4.2, 1.12)),
+             (250, (0.30, -4.7, 1.10)), (270, (0.30, -5.3, 1.2)), (288, (0.30, -5.4, 1.25))],
+        tgt=[(217, (0.30, 0.0, 1.2)), (233, (0.30, 0.0, 1.2)), (241, (0.32, 0.0, 1.26)),
+             (250, (0.32, 0.0, 1.22)), (270, (0.28, 0.0, 1.15)), (288, (0.28, 0.0, 1.15))],
+        lens=[(217, 34.0), (233, 36.0), (241, 38.0), (250, 32.0), (288, 30.0)], fstop=4.0,
+        impacts=[(F_CLASH, 0.085), (F_CLASH + 6, 0.03)], drift=0.015),
+    # Shot 5: follows the dive from the crouch to the final impact (f323) and the knockdown (f336).
     "CAM_05_FinalImpact": dict(
-        loc=[(289, (-0.4, -5.8, 0.9)), (301, (0.4, -4.8, 0.7)), (312, (1.3, -3.9, 0.45)),
-             (323, (1.65, -3.6, 0.5)), (332, (1.5, -3.45, 0.52)), (345, (1.3, -3.2, 0.58)), (360, (1.12, -2.95, 0.64))],
-        tgt=[(289, (0.2, 0.0, 1.1)), (301, (0.85, 0.0, 1.25)), (312, (1.9, 0.0, 2.05)),
-             (323, (2.9, 0.0, 1.05)), (332, (2.85, 0.0, 0.85)), (345, (2.8, 0.0, 0.95)), (360, (2.72, 0.0, 1.0))],
-        lens=[(289, 28.0), (301, 30.0), (312, 32.0), (323, 34.0), (332, 36.0), (360, 42.0)], fstop=2.8,
-        impacts=[(323, 0.07), (F_LAND, 0.03)], drift=0.014),
+        loc=[(289, (-0.15, -4.9, 1.0)), (300, (0.05, -4.6, 0.85)), (312, (0.50, -4.2, 0.68)),
+             (323, (0.75, -4.0, 0.70)), (332, (0.85, -3.95, 0.72)), (345, (0.82, -3.8, 0.8)), (360, (0.80, -3.6, 0.9))],
+        tgt=[(289, (0.25, 0.0, 1.15)), (300, (0.45, 0.0, 1.3)), (312, (0.85, 0.0, 1.2)),
+             (323, (1.28, 0.0, 1.0)), (332, (1.40, 0.0, 0.82)), (345, (1.45, 0.0, 0.72)), (360, (1.45, 0.0, 0.72))],
+        lens=[(289, 30.0), (300, 32.0), (312, 32.0), (323, 34.0), (332, 34.0), (345, 36.0), (360, 40.0)], fstop=2.8,
+        impacts=[(F_FINAL, 0.07), (F_LAND, 0.03)], drift=0.014),
 }
 
 
@@ -275,7 +279,7 @@ def build_compositor():
 
     glare = nt.nodes.new("CompositorNodeGlare")
     glare.location = (-400, 100)
-    # Blender 4.2 fog-glow glare (soft halos around hot highlights)
+    # Blender 4.2 bloom-style glare
     for attr, val in (("glare_type", "FOG_GLOW"), ("quality", "MEDIUM")):
         try:
             setattr(glare, attr, val)
@@ -375,7 +379,7 @@ def build_render_settings(samples=40, preview=False):
     r.use_persistent_data = True
     # motion blur (camera + deformation)
     r.use_motion_blur = True
-    r.motion_blur_shutter = 0.42
+    r.motion_blur_shutter = 0.22      # short shutter keeps contact frames sharp
     sc.cycles.motion_blur_position = "CENTER"
     r.resolution_x = RES_X
     r.resolution_y = RES_Y
