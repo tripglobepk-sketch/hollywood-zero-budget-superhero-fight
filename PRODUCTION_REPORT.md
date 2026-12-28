@@ -9,7 +9,7 @@ standard `ubuntu-latest` runners and published to the `v2.0` GitHub Release.
 | `FINAL_VIDEO_V2.mp4` | Release `v2.0` — https://github.com/tripglobepk-sketch/hollywood-zero-budget-superhero-fight/releases/download/v2.0/FINAL_VIDEO_V2.mp4 |
 | `SUPERHERO_FIGHT_V2.blend` (packed) | Release `v2.0` — `.../releases/download/v2.0/SUPERHERO_FIGHT_V2.blend` |
 | `FINAL_VIDEO_V2.ffprobe.txt` | Release `v2.0` and the `final-video-v2` workflow artifact |
-| Animation QA test renders (9 PNG, 960×540) | Release `v2.0` → `anim_qa/` and the `anim-qa-frames` workflow artifact |
+| Animation QA test renders (9 PNG, 960×540) | Release `v2.0` → `anim_qa_frames_v2.zip` and the `anim-qa-frames` workflow artifact |
 | Source, scripts, manifest, workflow | this public repository |
 
 V1 is unchanged and still available under Release `v1.0` (`FINAL_VIDEO.mp4`, `SUPERHERO_FIGHT.blend`).
@@ -106,7 +106,7 @@ rendered locally before the film render and again by the workflow (artifact `ani
 
 Inspected for stretched limbs, dislocated joints, floating or sliding feet, wrong hands, unnatural rotation and
 mesh clipping: no stretched limbs, no joint collapses, no floating feet, hands closed and on the correct limbs,
-no visible clipping in these nine poses. The studio renders are in the `anim_qa/` folder of Release `v2.0`.
+no visible clipping in these nine poses. The studio renders are in `anim_qa_frames_v2.zip` on Release `v2.0`.
 
 ## 5. Phase 6 — cinematography and preservation
 
@@ -136,14 +136,42 @@ f205, f323, f330, f340 and f356.
 | `build` | 1 × ubuntu-latest | installs Blender 4.2.23 LTS + MPFB 2.0.18 + CC0 packs, downloads Poly Haven assets, builds `SUPERHERO_FIGHT_V2.blend`, validates it, renders the 9 QA studio frames (`anim-qa-frames`), uploads `blender-project` |
 | `render` | matrix `chunk: 0..17` (18 jobs) | each job installs Blender only, downloads `blender-project`, renders 20 frames (1280×720, 32 samples, Cycles CPU, 4 threads), checks 20 PNGs, uploads `frames-chunk-N` (1-day retention) |
 | `assemble` | 1 × ubuntu-latest | downloads all 18 chunks, encodes `FINAL_VIDEO_V2.mp4` (H.264 High, yuv420p, 24 fps, CRF 15, 0.35 s fade-in, 0.65 s fade-out, `+faststart`), ffprobe check 360 frames / 15.0 s, uploads `final-video-v2` |
-| `release` | 1 × ubuntu-latest | publishes `FINAL_VIDEO_V2.mp4`, `FINAL_VIDEO_V2.ffprobe.txt`, `SUPERHERO_FIGHT_V2.blend` and `anim_qa/` to Release `v2.0` |
+| `release` | 1 × ubuntu-latest | publishes `FINAL_VIDEO_V2.mp4`, `FINAL_VIDEO_V2.ffprobe.txt` and `SUPERHERO_FIGHT_V2.blend` to Release `v2.0`; the QA frames stay in the `anim-qa-frames` artifact (in this run they were also attached to the release by hand as `anim_qa_frames_v2.zip`, see section 8) |
 
 Chunk size was reduced from 30 to 20 frames and the number of chunks increased from 12 to 18, because the
 V1 measurements showed the slowest chunk (frames 331–360, volumetric dust) set the wall time.
 
 ### Measured run
 
-Filled in after the workflow run (see section 9).
+Workflow run: [Render Superhero Fight V2, run 6](https://github.com/tripglobepk-sketch/hollywood-zero-budget-superhero-fight/actions/runs/52329031391),
+attempt 2 — **success**. Trigger: merge of `v2-animation` into `main` (fdc79f4), 2026-12-28 15:44:30 UTC. Release `v2.0`
+published 16:55:48 UTC.
+
+| Job | Result | Time |
+|---|---|---|
+| `build` | success | 3.4 min (15:44:39 → 15:48:01): toolchain, assets, build, `validate_blend.py`, 9 QA studio renders |
+| `render` (18 chunks × 20 frames) | 17 of 18 success in attempt 1; chunk 6 in attempt 2 | 12.9 – 45.5 min per chunk (slowest: chunk 17, frames 341–360, dust); chunk 6: 18.2 min in the re-run |
+| `assemble` | success | 0.9 min |
+| `release` | success | 0.3 min |
+
+- Wall time merge → release: 71.3 min. Of that, 18.2 min were the re-run of chunk 6.
+- Chunk 6 (frames 121–140) failed at minute 1.8 of attempt 1: the Blender download from `download.blender.org`
+failed 5 times in a row (`setup_env.sh` retry limit reached). `Re-run failed jobs` (attempt 2) kept the 17
+finished chunks and passed chunk 6.
+- Critical path without that download failure: build 3.4 + slowest chunk 45.5 + assemble 0.9 + release 0.3 ≈ 50 min
+(compare V1: 87.7 min).
+
+Checks on the delivered files:
+
+- `FINAL_VIDEO_V2.mp4` (15,511,213 bytes), ffprobe run locally on the downloaded file: H.264 High, yuv420p,
+  1280×720, 24/1 fps, 360 frames, 15.000000 s, 8.27 Mbit/s. Same numbers as in `FINAL_VIDEO_V2.ffprobe.txt`.
+- A contact sheet of 24 frames taken from the delivered MP4 was viewed: the same 360-frame sequence and shots
+  as the locally checked look frames; all listed beats are present and the rooftop night-city look is kept.
+- `SUPERHERO_FIGHT_V2.blend` (84,903,131 bytes): built and validated by `validate_blend.py` inside the `build` job
+  (`VALIDATION_OK`); the same script passed on the identical local build.
+- `anim_qa_frames_v2.zip` (4,143,014 bytes): 9 PNG files, checked by listing the zip. Same files as the
+  `anim-qa-frames` artifact.
+- Workflow artifacts: `final-video-v2`, `blender-project`, `anim-qa-frames`, `frames-chunk-0..17` (1-day retention).
 
 ## 7. Final film settings
 
@@ -168,9 +196,29 @@ Filled in after the workflow run (see section 9).
 - **f100 (slip and parry)** is the hardest beat to read: both fighters' arms are close to EMBER's face at that
   moment; the studio QA frame shows the slip clearly, the medium film shot is readable but busy.
 - **Dust and smoke** billows remain soft low-subdivision volumes. In the final shot they are close to the lens.
-- No audio. No claim of photorealism is made.
+- **CI download flakiness.** `scripts/setup_env.sh` retries each download 5 times from the same URL and has no
+  mirror fallback. In this run one render job failed that way and was recovered by `Re-run failed jobs`.
+- **QA frames in the release.** The `release` job of the workflow downloads the QA frames but does not upload them
+  as release files, while its release text listed `anim_qa/`. After the run the 9 PNGs were attached by hand as
+  `anim_qa_frames_v2.zip` and the release text was corrected. The workflow was not changed afterwards, because
+  any push that changes it would start a second full 50-minute render.
 
 ## 9. Run log (V2 workflow)
 
-Pending final workflow completion — this section is updated with the measured run times, run link and
-deliverable checks after the run.
+Run link: https://github.com/tripglobepk-sketch/hollywood-zero-budget-superhero-fight/actions/runs/52329031391
+
+| Time (UTC, 2026-12-28) | Event |
+|---|---|
+| 15:44:30 | `v2-animation` merged into `main` (fdc79f4); run 6 starts |
+| 15:48:01 | `build` success (3.4 min); 9 QA frames rendered in CI |
+| 15:44 – 16:36 | 17 render chunks finish (12.9 – 45.5 min each); chunk 6 fails at 1.8 min (Blender download failed 5 times) |
+| 16:33:34 | Chunk 17 (frames 341–360) finishes, 45.5 min — slowest job of the run |
+| 16:36:12 | Attempt 2, `Re-run failed jobs`: chunk 6 only |
+| 16:54:26 | Chunk 6 success (18.2 min) |
+| 16:55:27 | `assemble` success: 360 frames encoded, ffprobe check passed |
+| 16:55:48 | `release` success: Release `v2.0` published |
+| 17:03 | `anim_qa_frames_v2.zip` attached to Release `v2.0` |
+| 17:04 | Release text corrected to list the real assets |
+
+Follow-ups for the next run (not done now, see section 8): upload the QA frames in the `release` job, and add a
+mirror fallback for the Blender download in `setup_env.sh`.

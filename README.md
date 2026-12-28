@@ -22,7 +22,7 @@ reactions, planted-foot constraints and a dedicated animation QA studio.
 |---|---|
 | `FINAL_VIDEO_V2.mp4` | GitHub Release `v2.0` of this repository (and the `final-video-v2` workflow artifact) |
 | `SUPERHERO_FIGHT_V2.blend` | GitHub Release `v2.0` (and the `blender-project` workflow artifact) |
-| Animation QA test renders (9 poses) | Release `v2.0` → `anim-qa/` (and the `anim-qa-frames` workflow artifact; also `qa_frames/` in the local work folder) |
+| Animation QA test renders (9 poses) | Release `v2.0` → `anim_qa_frames_v2.zip` (and the `anim-qa-frames` workflow artifact; also `qa_frames/` in the local work folder) |
 | `ASSET_MANIFEST.md` | this repo — every external asset, source URL, license |
 | `PRODUCTION_REPORT.md` | this repo — root causes, repairs, measured contacts, QA, run times, limitations ([read it](PRODUCTION_REPORT.md)) |
 | `/scripts/` | all scene generation, rigging, animation, QA, effects and render scripts |
@@ -40,7 +40,7 @@ The `.blend` files and the QA PNGs are **not stored in git**. The project is reb
   it, head parts (eyes, teeth, lashes, hair) are rigid to the head bone, and a Corrective Smooth modifier
   (`DeformRelax`, after the Armature modifier) relaxes elbows, knees, shoulders and hips.
 - **New animation engine** (`scripts/hz_animation.py`): 52-bone rigs driven by world-space IK targets for
-  wrists and ankles, pelvis/heirarchy controls, twist distribution, toe-plant channels, automatic step
+  wrists and ankles, pelvis/hierarchy controls, twist distribution, toe-plant channels, automatic step
   detection, and a per-frame bake (about 76,000 keys per hero) with logged solver clamps.
 - **New choreography** (`scripts/hz_choreo.py`): authored as IK targets at chosen frames for the whole fight
   (two heroes, 360 frames), with explicit contact frames (`F_PUNCH`, `F_COUNTER`, `F_KICK`, `F_UPPER`,
@@ -68,8 +68,9 @@ Triggered by a push to `main` or by **Actions → Render Superhero Fight V2 → 
    1280×720, artifact `frames-chunk-N`; frames are never committed and expire after 1 day.
 3. **assemble** — FFmpeg H.264 High, yuv420p, 24 fps, CRF 15, fade in/out, `+faststart`; `ffprobe` check
    (360 frames, 15.0 s).
-4. **release** — publishes `FINAL_VIDEO_V2.mp4`, `SUPERHERO_FIGHT_V2.blend`, `FINAL_VIDEO_V2.ffprobe.txt`
-   and the `anim_qa/` frames to GitHub Release `v2.0`.
+4. **release** — publishes `FINAL_VIDEO_V2.mp4`, `SUPERHERO_FIGHT_V2.blend` and `FINAL_VIDEO_V2.ffprobe.txt`
+   to GitHub Release `v2.0`. The QA frames stay in the `anim-qa-frames` artifact. In the V2 run they were also
+   attached to the release by hand as `anim_qa_frames_v2.zip`.
 
 Optional look test: run the workflow manually with `preview_frames = "100,121,164"` to render only those
 1280×720 frames (artifact `look-test-frames`); the full render jobs are skipped.
@@ -111,7 +112,9 @@ bash scripts/encode.sh frames FINAL_VIDEO_V2.mp4
 | `hz_materials.py` | procedural/PBR materials: wet concrete, metal, fabric, armour, skin helpers, dust, sparks, fire |
 | `hz_characters.py` | MPFB character generation, rig/skin repair (heat weights, weight transfer, rigid head, corrective smooth), hero gear |
 | `hz_animation.py` | IK solver and timeline engine: world-space wrist/ankle targets, spine/twist, toe-plant, bake |
-| `hz_choreo.py` | V2 fight choreography for both heroes: keys, contact measurement, effect points, key tables |
+| `hz_choreo.py` | V2 fight choreography for both heroes: helpers, walk, guards, VOLT keys; runs the two files below in its namespace |
+| `hz_choreo_ember.py` | V2 choreography, EMBER keys (executed by `hz_choreo.py`) |
+| `hz_choreo_tail.py` | V2 contact aiming and measurement, bake, effect points, key tables (executed by `hz_choreo.py`) |
 | `hz_environment.py` | procedural rooftop set: floor, parapet, warehouse, neon sign, props, floodlights, city |
 | `hz_effects.py` | fist energy, impact lights/sparks at contact points, shockwave, dust, debris, scorch cracks, embers, arcs |
 | `hz_scene.py` | world (HDRI), lights, 5 animated cameras, compositor (bloom, lens distortion, vignette, mist), render settings |
