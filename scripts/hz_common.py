@@ -9,7 +9,7 @@ from mathutils import Euler, Matrix, Quaternion, Vector
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(ROOT, "assets")
 TOOLS = os.environ.get("HZ_TOOLS", "/tmp/hz_tools")
-BLEND_PATH = os.environ.get("HZ_BLEND", os.path.join(ROOT, "SUPERHERO_FIGHT.blend"))
+BLEND_PATH = os.environ.get("HZ_BLEND", os.path.join(ROOT, "SUPERHERO_FIGHT_V2.blend"))
 
 FPS = 24
 FRAME_START = 1
@@ -20,21 +20,26 @@ SEED = 20261227
 
 # (shot, first scene frame, last scene frame, camera object name, title)
 SHOTS = [
-    (1, 1, 72, "CAM_01_Establishing", "Establishing - two metas face off on a rain-soaked rooftop"),
-    (2, 73, 144, "CAM_02_FirstAttack", "First attack - VOLT lunges, EMBER blocks and shoves"),
-    (3, 145, 216, "CAM_03_Counterattack", "Counterattack - EMBER spin kick, VOLT ducks, uppercut lands"),
-    (4, 217, 288, "CAM_04_Destruction", "Environmental destruction - energy clash blows the rooftop apart"),
-    (5, 289, 360, "CAM_05_FinalImpact", "Final impact - EMBER's blazing dive-bomb ends the fight"),
+    (1, 1, 72, "CAM_01_Establishing", "Face-off - both fighters walk in and settle into guard"),
+    (2, 73, 144, "CAM_02_FirstAttack", "Exchange - VOLT's cross is slipped, EMBER's counter lands"),
+    (3, 145, 216, "CAM_03_Counterattack", "Kick and uppercut - push kick into the guard, uppercut to the chin"),
+    (4, 217, 288, "CAM_04_Destruction", "Charge - fists collide, the shockwave blows the rooftop apart"),
+    (5, 289, 360, "CAM_05_FinalImpact", "Final impact - EMBER's diving strike knocks VOLT down"),
 ]
 
-# Impact frames (scene frames, 1-based)
-F_PUNCH = 107      # VOLT's haymaker lands on EMBER's guard
-F_SHOVE = 117      # EMBER shoves VOLT back
-F_KICK = 164       # EMBER's roundhouse whiffs over VOLT's duck
-F_UPPER = 189      # EMBER's uppercut lands on VOLT
-F_CLASH = 241      # fist clash -> shockwave, debris, dust
-F_FINAL = 323      # EMBER's dive-bomb lands on VOLT's guard
-F_LAND = 329       # EMBER's hero landing
+# Impact frames (scene frames, 1-based) - keep in sync with scripts/hz_choreo.py
+F_PUNCH = 100       # VOLT's left cross: EMBER slips it and parries with her left palm (miss)
+F_COUNTER = 121     # EMBER's right cross lands on VOLT's jaw
+F_KICK = 164        # EMBER's front push kick lands on VOLT's raised forearms
+F_UPPER = 189       # EMBER's right uppercut lands on VOLT's chin
+F_CLASH = 241       # both fists collide mid-air -> shockwave, debris, dust
+F_FINAL = 323       # EMBER's dive lands on VOLT's raised guard
+F_LAND = 329        # EMBER's landing crouch
+F_KNOCKDOWN = 336   # VOLT hits the roof
+
+# hero root-motion tables (frame, None, hips_x, hips_z, 0, 0); filled by build_scene.py
+EMBER_KEYS = []
+VOLT_KEYS = []
 
 
 def rad(*a):

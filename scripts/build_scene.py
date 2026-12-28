@@ -39,13 +39,21 @@ heroes = {"EMBER": EM, "VOLT": VO}
 print("   heroes built in %.1fs" % (time.time() - t0))
 
 # ---- fight animation ---------------------------------------------------------
-print("== keyframing the fight choreography")
-A.animate_rig(EM["rig"], A.EMBER_KEYS, A.BASE_RZ["EMBER"], "EMBER_Fight")
-A.animate_rig(VO["rig"], A.VOLT_KEYS, A.BASE_RZ["VOLT"], "VOLT_Fight")
-for h in (EM, VO):
-    A.quaternion_continuity(h["rig"])
-    from hz_common import set_key_interpolation
-    set_key_interpolation(h["rig"], "BEZIER", "AUTO_CLAMPED")
+print("== building the V2 fight animation (IK targets, contact-aware keys)")
+import hz_choreo as CH  # noqa: E402
+import hz_common as C  # noqa: E402
+
+fight = CH.animate_fight(EM["rig"], VO["rig"])
+for k, v in fight["contacts"].items():
+    print("   contact %-42s %.3f m" % (k, v))
+    if "PUNCH" not in k and v > 0.12:
+        raise SystemExit("contact failed: %s gap %.3f m" % (k, v))
+for tag, info in (("EMBER", fight["bakeE"]), ("VOLT", fight["bakeV"])):
+    print("   %s IK clamps: %s  missing bones: %d" % (tag, info["clamps"] or "none", info["missing"]))
+heroes["fx_points"] = CH.effect_points(fight["TE"], fight["TV"], fight["skE"], fight["skV"])
+kt = CH.key_tables(fight["TE"], fight["TV"], fight["skE"], fight["skV"])
+C.EMBER_KEYS[:] = kt["EMBER"]
+C.VOLT_KEYS[:] = kt["VOLT"]
 
 # ---- set ---------------------------------------------------------------------
 print("== building rooftop environment")
@@ -73,6 +81,7 @@ for h in (EM, VO):
     assert rig.animation_data and rig.animation_data.action, "missing action"
     n_keys = sum(len(fc.keyframe_points) for fc in rig.animation_data.action.fcurves)
     print("   %s rig: %d bones, %d f-curve keys" % (h["prefix"], len(rig.pose.bones), n_keys))
+    assert n_keys > 20000, "animation was not baked: %d keys" % n_keys
 
 # ---- pack and save -----------------------------------------------------------
 if "--no-pack" not in argv:
