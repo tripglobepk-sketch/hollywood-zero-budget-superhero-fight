@@ -16,6 +16,9 @@ import hz_materials as M
 from hz_common import get_collection, link
 
 MPFB_ENABLED = False
+# V2 rig/skin repair: T-pose rest conversion + bone-heat weights (+ skin-weight
+# transfer to the suit).  Set HZ_SKIN_V1=1 only to reproduce the old V1 look.
+RIG_REPAIR = os.environ.get("HZ_SKIN_V1", "0") != "1"
 
 
 def enable_mpfb():
@@ -111,7 +114,12 @@ def build_hero(prefix, cfg, coll):
         else:
             macro[k] = v
 
-    base = HumanService.create_human(mask_helpers=True, detailed_helpers=False, extra_vertex_groups=False,
+    # detailed_helpers + extra_vertex_groups are REQUIRED for the rig fit: the
+    # Mixamo joints are placed on the MakeHuman joint cubes, which only exist
+    # when the detailed helpers are created.  V1 created the human without them,
+    # so the whole rig fell back to the T-pose template and did not fit the
+    # A-pose mesh (the root cause of the broken arms).
+    base = HumanService.create_human(mask_helpers=True, detailed_helpers=True, extra_vertex_groups=True,
                                      macro_detail_dict=macro)
     rig = HumanService.add_builtin_rig(base, "mixamo")
 
@@ -157,13 +165,47 @@ def build_hero(prefix, cfg, coll):
     if parts["hair"] is not None:
         _tint_hair(parts["hair"], cfg.get("hair_color", (0.05, 0.035, 0.03)))
 
-    # --- rebuild all skin weights geometrically ------------------------------
-    if os.environ.get("HZ_AUTOSKIN", "1") == "1":
-        nkept = _clean_body(base)
-        print("  body verts kept after helper/skin-under-suit removal:", nkept)
-        for o in [base] + [p for p in parts.values() if p is not None]:
+    # --- rest-pose repair (V2) -----------------------------------------------
+    # The MPFB "mixamo" rig is a T-pose rig, but the MakeHuman base mesh rests in
+    # an A-pose (arms hanging ~55 deg down, wrists drooped).  V1 bound that
+    # A-pose mesh to the T-pose bones by nearest-segment distance, which sent
+    # arm vertices to the wrist/spine bones and produced stretched rubber arms.
+    # V2 rotates the arm geometry of the body and the suit into the rig's own
+    # T-pose, bakes the macro shape keys, and then binds with bone-heat weights.
+    n_helper_free = _remove_helper_verts(base)
+    for o in [base] + [p for p in parts.values() if p is not None]:
+        bake_shape_keys(o)
+    # keep a full-skin copy (with the skin that will be hidden under the suit):
+    # it is the weight donor for the suit
+    skin_shell = base.copy()
+    skin_shell.data = base.data.copy()
+    skin_shell.name = prefix + "_skin_shell"
+    bpy.context.scene.collection.objects.link(skin_shell)
+    nkept = _clean_body(base)
+    print("  body verts: %d without helpers, %d kept after skin-under-suit removal" % (n_helper_free, nkept))
+    meshes = [base] + [p for p in parts.values() if p is not None]
+    if RIG_REPAIR:
+        rep = rig_fit_report(rig, base)
+        print("  rig fit: %s" % (", ".join("%s %.3f" % kv for kv in rep.items()),))
+        shell_st = bind_heat(skin_shell, rig)
+        suit_st = "n/a"
+        if parts["suit"] is not None:
+            suit_st = transfer_weights(skin_shell, parts["suit"], rig)
+        body_st = bind_heat(base, rig)
+        print("  skin weights: body[%s] suit-from-skin[%s] skin-shell[%s]" % (body_st, suit_st, shell_st))
+        _remove_object(skin_shell)
+        # relax the deformation at strongly bent joints (elbows, knees, hips)
+        for o in (base, parts["suit"]):
+            if o is not None:
+                _add_corrective_smooth(o)
+    else:
+        _remove_object(skin_shell)
+        for o in meshes:
             auto_skin(o, rig)
-        print("  auto-skinned", prefix, len(parts) + 1, "meshes")
+    for key in ("hair", "eyes", "brows", "lashes", "teeth"):
+        o = parts.get(key)
+        if o is not None:
+            _rigid_to_head(o, rig)
 
     # --- skin polish: wet-look oiled sheen + SSS tuned for Cycles -------------
     _tune_skin(base, cfg.get("skin_rough", 0.42))
@@ -315,45 +357,256 @@ def _clean_body(base):
     return len(keep)
 
 
-def auto_skin(obj, rig, power=8.0, max_inf=3, min_w=0.04):
-    """Compute smooth skin weights geometrically from the bone segments.
+def _rigid_to_head(ob, rig):
+    """Bind a small rigid asset (eyes, hair, brows, teeth) 100% to the Head bone."""
+    bone = "mixamorig:Head"
+    for m in list(ob.modifiers):
+        if m.type == "ARMATURE":
+            ob.modifiers.remove(m)
+    ob.vertex_groups.clear()
+    mw = ob.matrix_world.copy()
+    vg = ob.vertex_groups.new(name=bone)
+    vg.add(list(range(len(ob.data.vertices))), 1.0, "REPLACE")
+    ob.parent = rig
+    ob.matrix_parent_inverse = rig.matrix_world.inverted()
+    ob.matrix_world = mw
+    mod = ob.modifiers.new("Armature", "ARMATURE")
+    mod.object = rig
+    return ob
 
-    The bundled mixamo weight file is not aligned with every region of this base
-    mesh (fingers, head), so weights are rebuilt from scratch: every vertex is
-    bound to the nearest bone segments with a sharp inverse-distance falloff.
-    Works for the body and every fitted asset (suit, hair, eyes...) in rest pose.
-    """
-    bones = [(b.name, b.head_local.copy(), b.tail_local.copy()) for b in rig.data.bones]
-    me = obj.data
-    obj.vertex_groups.clear()
-    vgs = {name: obj.vertex_groups.new(name=name) for name, _, _ in bones}
-    buckets = {name: {} for name, _, _ in bones}
+
+def bake_shape_keys(ob):
+    """Bake all shape keys (macro targets) into the mesh so that vertex
+    coordinates are the final character shape, in the armature's rest space."""
+    if ob.data.shape_keys is None:
+        return 0
+    bpy.ops.object.select_all(action="DESELECT")
+    ob.select_set(True)
+    bpy.context.view_layer.objects.active = ob
+    with bpy.context.temp_override(active_object=ob, object=ob, selected_objects=[ob],
+                                   selected_editable_objects=[ob]):
+        bpy.ops.object.shape_key_remove(all=True, apply_mix=True)
+    ob.data.update()
+    return 1
+
+
+def _smoothstep(a, b, x):
+    if a == b:
+        return 1.0 if x >= b else 0.0
+    t = max(0.0, min(1.0, (x - a) / (b - a)))
+    return t * t * (3.0 - 2.0 * t)
+
+
+def rig_fit_report(rig, base):
+    """Check that the fitted rig follows the mesh (A-pose arms, hand at the hand)."""
+    from mathutils.kdtree import KDTree
+    pts = [v.co.copy() for v in base.data.vertices]
+    kd = KDTree(len(pts))
+    for i, c in enumerate(pts):
+        kd.insert(c, i)
+    kd.balance()
+    out = {}
+    for name in ("LeftArm", "LeftForeArm", "LeftHand", "RightHand", "Head", "LeftFoot"):
+        bone = rig.data.bones["mixamorig:" + name]
+        mid = bone.head_local.lerp(bone.tail_local, 0.5)
+        co, idx, dist = kd.find(mid)
+        out[name + "_gap"] = round(dist, 3)
+    out["LetHand_z"] = round(rig.data.bones["mixamorig:LeftHand"].head_local.z, 3)
+    return out
+
+
+def _remove_object(ob):
+    me = ob.data
+    bpy.data.objects.remove(ob, do_unlink=True)
+    if me.users == 0:
+        bpy.data.meshes.remove(me)
+
+
+def _remove_helper_verts(base):
+    """Delete MakeHuman helper geometry (Delete.* groups, 'body' weight low) but
+    keep every skin vertex, including the skin that is hidden under the suit."""
+    me = base.data
+    gi_body = base.vertex_groups["body"].index
+    del_groups = {g.index for g in base.vertex_groups if g.name.startswith("Delete.")}
+    keep = set()
     for v in me.vertices:
-        co = v.co
-        ds = []
-        for name, a, b in bones:
-            ab = b - a
-            t = (co - a).dot(ab) / max(ab.length_squared, 1e-9)
-            t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
-            dx = co.x - (a.x + ab.x * t)
-            dy = co.y - (a.y + ab.y * t)
-            dz = co.z - (a.z + ab.z * t)
-            ds.append((dx * dx + dy * dy + dz * dz, name))
-        ds.sort(key=lambda x: x[0])
-        near = ds[:max_inf]
-        ws = [(1.0 / max(d, 1e-6)) ** (power / 2.0) for d, _ in near]
-        s = sum(ws)
-        ws = [w / s for w in ws]
-        keep = [(name, w) for (d, name), w in zip(near, ws) if w >= min_w]
+        wb = 0.0
+        wd = 0.0
+        for g in v.groups:
+            if g.group == gi_body:
+                wb = g.weight
+            elif g.group in del_groups:
+                wd = max(wd, g.weight)
+        if wb > 0.5:
+            keep.add(v.index)
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.verts.ensure_lookup_table()
+    dele = [v for v in bm.verts if v.index not in keep]
+    bmesh.ops.delete(bm, geom=dele, context="VERTS")
+    bm.to_mesh(me)
+    bm.free()
+    me.update()
+    for m in list(base.modifiers):
+        if m.type == "MASK":
+            base.modifiers.remove(m)
+    return len(keep)
+
+
+def _add_corrective_smooth(ob, factor=0.5, iterations=6):
+    for m in list(ob.modifiers):
+        if m.type == "CORRECTIVE_SMOOTH":
+            ob.modifiers.remove(m)
+    mod = ob.modifiers.new("DeformRelax", "CORRECTIVE_SMOOTH")
+    mod.factor = factor
+    mod.iterations = iterations
+    mod.rest_source = "ORCO"
+    mod.smooth_type = "LENGTH_WEIGHTED"
+    mod.use_only_smooth = False
+    mod.use_pin_boundary = False
+    # must be evaluated after the armature modifier
+    idx = max(i for i, m in enumerate(ob.modifiers) if m.type == "ARMATURE")
+    if idx != len(ob.modifiers) - 1:
+        with bpy.context.temp_override(object=ob, active_object=ob):
+            bpy.ops.object.modifier_move_to_index(modifier=mod.name, index=idx + 1)
+    return mod
+
+
+def transfer_weights(src, dst, rig, max_inf=4, min_w=0.01, smooth_iters=2):
+    """Copy skin weights from src (the full skin surface) onto dst (the suit) by
+    nearest-surface barycentric interpolation, then smooth along dst topology."""
+    from mathutils.bvhtree import BVHTree
+    from mathutils.geometry import barycentric_transform
+
+    sme = src.data
+    sme.calc_loop_triangles()
+    sv = [v.co.copy() for v in sme.vertices]
+    tris = [tuple(t.vertices) for t in sme.loop_triangles]
+    bvh = BVHTree.FromPolygons(sv, tris, all_triangles=True)
+    gi = {g.index: g.name for g in src.vertex_groups}
+    sw = [{gi[g.group]: g.weight for g in v.groups if g.weight > 1e-4} for v in sme.vertices]
+    A0, B0, C0 = Vector((0, 0, 0)), Vector((1, 0, 0)), Vector((0, 1, 0))
+    weights = []
+    for v in dst.data.vertices:
+        loc, _n, idx, _d = bvh.find_nearest(v.co)
+        if loc is None or idx is None:
+            weights.append({})
+            continue
+        a, b, c = tris[idx]
+        bw = barycentric_transform(loc, sv[a], sv[b], sv[c], A0, B0, C0)
+        acc = {}
+        for k, vi in ((bw.x, a), (bw.y, b), (1.0 - bw.x - bw.y, c)):
+            for name, wt in sw[vi].items():
+                acc[name] = acc.get(name, 0.0) + k * wt
+        weights.append(acc)
+    # smooth over the destination mesh topology
+    for _ in range(smooth_iters):
+        nb = [[] for _ in dst.data.vertices]
+        for e in dst.data.edges:
+            a, b = e.vertices
+            nb[a].append(b)
+            nb[b].append(a)
+        new = []
+        for i, w in enumerate(weights):
+            acc = {k: v * 2.0 for k, v in w.items()}
+            for j in nb[i]:
+                for k, v in weights[j].items():
+                    acc[k] = acc.get(k, 0.0) + v
+            s = sum(acc.values())
+            new.append({k: v / s for k, v in acc.items()} if s > 0 else acc)
+        weights = new
+    dst.vertex_groups.clear()
+    dst.parent = None
+    mw = dst.matrix_world.copy()
+    dst.matrix_world = mw
+    groups = {}
+    buckets = {}
+    for i, w in enumerate(weights):
+        if not w:
+            continue
+        top = [(k, v) for k, v in sorted(w.items(), key=lambda kv: -kv[1])[:max_inf] if v > 0.0]
+        s = sum(v for _, v in top)
+        if s <= 0.0:
+            continue
+        top = [(k, v / s) for k, v in top]
+        top = [(k, v) for k, v in top if v >= min_w]
+        s = sum(v for _, v in top)
+        if s <= 0.0:
+            continue
+        for k, v in top:
+            buckets.setdefault(k, []).append((i, v / s))
+    for name, pairs in buckets.items():
+        g = dst.vertex_groups.new(name=name)
+        groups[name] = g
+        for i, v in pairs:
+            g.add([i], v, "REPLACE")
+    dst.parent = rig
+    mw = dst.matrix_world.copy()
+    dst.matrix_parent_inverse = rig.matrix_world.inverted()
+    dst.matrix_world = mw
+    if not any(m.type == "ARMATURE" for m in dst.modifiers):
+        mod = dst.modifiers.new("Armature", "ARMATURE")
+        mod.object = rig
+    return "groups=%d" % len(groups)
+
+
+def bind_heat(ob, rig):
+    """Bind a mesh with Blender's bone-heat automatic weights. Returns a status."""
+    for m in list(ob.modifiers):
+        if m.type != "ARMATURE":
+            ob.modifiers.remove(m)
+        else:
+            ob.modifiers.remove(m)
+    ob.vertex_groups.clear()
+    mw = ob.matrix_world.copy()
+    ob.parent = None
+    ob.matrix_world = mw
+    bpy.ops.object.select_all(action="DESELECT")
+    ob.select_set(True)
+    rig.select_set(True)
+    bpy.context.view_layer.objects.active = rig
+    with bpy.context.temp_override(active_object=rig, object=rig, selected_objects=[ob, rig],
+                                   selected_editable_objects=[ob, rig]):
+        bpy.ops.object.parent_set(type="ARMATURE_AUTO")
+    mw = ob.matrix_world.copy()
+    ob.matrix_parent_inverse = rig.matrix_world.inverted()
+    ob.matrix_world = mw
+    # clean up: limit to 4 influences and normalise
+    gi = {g.index: g.name for g in ob.vertex_groups}
+    deform = {b.name for b in rig.data.bones if b.use_deform}
+    unweighted = 0
+    for v in ob.data.vertices:
+        ws = [(g.group, g.weight) for g in v.groups if gi.get(g.group) in deform and g.weight > 1e-4]
+        if not ws:
+            unweighted += 1
+            # fall back to the nearest deform bone by distance
+            best = None
+            for b in rig.data.bones:
+                if b.name not in deform:
+                    continue
+                ab = b.tail_local - b.head_local
+                tt = max(0.0, min(1.0, (v.co - b.head_local).dot(ab) / max(ab.length_squared, 1e-12)))
+                dd = (v.co - (b.head_local + ab * tt)).length
+                if best is None or dd < best[0]:
+                    best = (dd, b.name)
+            if best is not None:
+                ob.vertex_groups[best[1]].add([v.index], 1.0, "REPLACE")
+            continue
+        ws.sort(key=lambda x: -x[1])
+        keep = ws[:4]
         s = sum(w for _, w in keep)
-        for name, w in keep:
-            buckets[name][v.index] = w / s
-    for name, d in buckets.items():
-        if d:
-            vg = vgs[name]
-            for idx, w in d.items():
-                vg.add([idx], w, "REPLACE")
-    return len(me.vertices)
+        keep_idx = {i for i, _ in keep}
+        for g in list(v.groups):
+            if g.group not in keep_idx:
+                ob.vertex_groups[gi[g.group]].remove([v.index])
+        for i, w in keep:
+            ob.vertex_groups[gi[i]].add([v.index], w / s, "REPLACE")
+    ob.data.update()
+    mods = [m for m in ob.modifiers if m.type == "ARMATURE"]
+    if not mods:
+        mod = ob.modifiers.new("Armature", "ARMATURE")
+        mod.object = rig
+    return "groups=%d unweighted_fixed=%d" % (len(ob.vertex_groups), unweighted)
 
 
 def _front_y(base, z, dz=0.025):
