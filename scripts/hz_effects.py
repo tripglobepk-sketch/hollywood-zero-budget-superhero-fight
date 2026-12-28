@@ -17,8 +17,8 @@ import bpy
 from mathutils import Euler, Vector
 
 import hz_materials as M
-from hz_animation import EMBER_KEYS, VOLT_KEYS
-from hz_common import (F_CLASH, F_FINAL, F_KICK, F_LAND, F_PUNCH, F_SHOVE, F_UPPER, FPS, get_collection, link)
+from hz_common import (EMBER_KEYS, F_CLASH, F_COUNTER, F_FINAL, F_KNOCKDOWN, F_KICK, F_LAND, F_PUNCH, F_UPPER, FPS, VOLT_KEYS,
+                       get_collection, link)
 
 GRAVITY = -9.81
 
@@ -187,13 +187,17 @@ def build_effects(heroes, env):
     fx = {}
     rnd = random.Random(1337)
 
-    clash_x, _ = _pos_at(EMBER_KEYS, F_CLASH)
-    clash = Vector((clash_x + 0.59, 0.0, 1.26))
-    final = Vector((3.02, 0.0, 1.04))
-    punch = Vector((-1.02, 0.0, 1.30))
-    upper = Vector((1.10, 0.0, 1.18))
-    vland = Vector((2.98, 0.0, 0.15))
-    eland = Vector((2.45, 0.0, 0.08))
+    # every contact point comes from the solved V2 choreography (see hz_choreo.effect_points)
+    fpx = heroes.get("fx_points") or {}
+    clash = fpx.get("clash", Vector((0.30, -0.05, 1.28)))
+    final = fpx.get("final", Vector((1.30, 0.0, 1.03)))
+    final_g = Vector((final.x, final.y, 0.0))
+    punch = fpx.get("punch", Vector((-0.42, -0.42, 1.23)))
+    counter = fpx.get("counter", Vector((0.29, -0.04, 1.32)))
+    kick = fpx.get("kick", Vector((0.38, 0.0, 1.14)))
+    upper = fpx.get("upper", Vector((0.63, -0.04, 1.25)))
+    vland = fpx.get("vland", Vector((1.87, 0.0, 0.0)))
+    eland = fpx.get("eland", Vector((1.05, 0.0, 0.0)))
 
     # materials
     m_rubble = M.simple_material("M_FX_Rubble", (0.13, 0.125, 0.12), rough=0.88, noise_bump=0.7, noise_scale=26)
@@ -269,10 +273,12 @@ def build_effects(heroes, env):
             ldata.keyframe_insert("energy", frame=f)
 
     shockwave("Clash", clash, F_CLASH, 4.6, (1.0, 0.56, 0.22), 3200.0)
-    shockwave("Final", final, F_FINAL, 3.4, (1.0, 0.50, 0.16), 2600.0)
-    # small impact lights for the punch and the uppercut (no meshes: sparks + light only)
-    for tag, pos, frame, color, energy in (("Punch", punch, F_PUNCH, (0.55, 0.8, 1.0), 420.0),
-                                           ("Upper", upper, F_UPPER, (1.0, 0.55, 0.2), 600.0)):
+    shockwave("Final", final_g, F_FINAL, 3.4, (1.0, 0.50, 0.16), 2600.0)
+    # small impact lights for the punches and the kick (no meshes: sparks + light only)
+    for tag, pos, frame, color, energy in (("Punch", punch, F_PUNCH, (0.55, 0.8, 1.0), 300.0),
+                                           ("Counter", counter, F_COUNTER, (1.0, 0.55, 0.2), 560.0),
+                                           ("Kick", kick, F_KICK, (1.0, 0.62, 0.3), 380.0),
+                                           ("Upper", upper, F_UPPER, (1.0, 0.55, 0.2), 620.0)):
         ld = bpy.data.lights.new("FX_ImpactLight_%s" % tag, "POINT")
         ld.color = color
         ld.shadow_soft_size = 0.2
@@ -409,7 +415,7 @@ def build_effects(heroes, env):
 
     launch_rocks("Clash", clash, F_CLASH, 30, 1.6, 5.6, 2.6, 6.6, spread=0.85, hot_frac=0.3)
     launch_rocks("Final", final, F_FINAL, 16, 1.2, 4.0, 2.0, 5.0, spread=0.6, hot_frac=0.35)
-    launch_rocks("Upper", vland, 204, 6, 0.8, 2.2, 1.2, 2.6, spread=0.4, hot_frac=0.0)
+    launch_rocks("Knockdown", vland, F_KNOCKDOWN, 8, 0.8, 2.2, 1.2, 2.6, spread=0.5, hot_frac=0.0)
     launch_rocks("HeroLand", eland, F_LAND, 8, 0.9, 2.4, 1.2, 2.8, spread=0.45, hot_frac=0.0)
 
     # ========================================================================
@@ -458,8 +464,9 @@ def build_effects(heroes, env):
             _linear_interp(sp)
             fx["sparks"].append(sp)
 
-    spark_burst("Punch", punch, F_PUNCH, 9, [m_spark_v, m_spark_w], speed=(2.0, 6.0), up=(-0.5, 3.5), bias=2.0)
-    spark_burst("Shove", Vector((0.2, 0, 1.1)), F_SHOVE, 6, [m_spark_v, m_spark_w], speed=(1.5, 3.5), up=(0.2, 2.0))
+    spark_burst("Punch", punch, F_PUNCH, 8, [m_spark_v, m_spark_w], speed=(1.5, 4.0), up=(-0.2, 2.4), bias=3.1)
+    spark_burst("Counter", counter, F_COUNTER, 12, [m_spark_e, m_spark_w], speed=(2.0, 5.5), up=(0.0, 3.0))
+    spark_burst("Kick", kick, F_KICK, 10, [m_spark_e, m_spark_w], speed=(1.8, 4.5), up=(0.2, 2.8), bias=3.1)
     spark_burst("Upper", upper, F_UPPER, 12, [m_spark_e, m_spark_w], speed=(2.0, 6.5), up=(1.0, 5.0))
     spark_burst("Clash", clash, F_CLASH, 34, [m_spark_e, m_spark_v, m_spark_w], speed=(3.5, 10.0), up=(0.8, 7.0), life=(10, 24))
     spark_burst("ClashLow", Vector((clash.x, 0, 0.15)), F_CLASH + 1, 14, [m_spark_e, m_spark_w], speed=(2.5, 6.0), up=(1.5, 5.0), life=(8, 16))
@@ -519,8 +526,8 @@ def build_effects(heroes, env):
             sl.keyframe_insert("location", frame=frame + 9)
             sl.keyframe_insert("rotation_euler", frame=frame + 9)
 
-    floor_damage("Clash", Vector((clash.x, clash.y, 0)), F_CLASH, 2.6, 9)
-    floor_damage("Final", Vector((final.x, final.y, 0)), F_FINAL, 1.5, 6)
+    floor_damage("Clash", Vector((clash.x, clash.y, 0)), F_CLASH, 2.3, 9)
+    floor_damage("Final", final_g, F_FINAL, 1.5, 6)
 
     # ========================================================================
     # 7. embers and fire barrel
@@ -632,8 +639,8 @@ def build_effects(heroes, env):
         arc.keyframe_insert("hide_render", frame=F_CLASH + 2)
         for f in range(228, F_CLASH + 1):
             on = rnd.random() < 0.45
-            vx, vz = _pos_at(VOLT_KEYS, f)
-            arc.location = (vx - 0.42 + rnd.uniform(-0.1, 0.1), rnd.uniform(-0.12, 0.12), 1.22 + rnd.uniform(-0.12, 0.12))
+            vx, vz = _pos_at(VOLT_KEYS, f)          # VOLT hips: (x, z)
+            arc.location = (vx - 0.40 + rnd.uniform(-0.1, 0.1), rnd.uniform(-0.12, 0.12), vz + 0.42 + rnd.uniform(-0.12, 0.12))
             arc.rotation_euler = Euler((rnd.uniform(0, 3.1), rnd.uniform(0, 3.1), rnd.uniform(0, 3.1)))
             arc.scale = (1, 1, 1) if on else (0.001, 0.001, 0.001)
             arc.keyframe_insert("location", frame=f)
@@ -645,8 +652,8 @@ def build_effects(heroes, env):
     for i in range(10):
         mote = _icosphere("FX_DiveTrail_%02d" % i, rnd.uniform(0.012, 0.03), m_spark_e, subdiv=0, coll=coll)
         f0 = 302 + i * 2
-        ex, ez = _pos_at(EMBER_KEYS, f0)
-        p = Vector((ex - 0.1, rnd.uniform(-0.15, 0.15), ez + 1.05 + rnd.uniform(-0.2, 0.25)))
+        ex, ez = _pos_at(EMBER_KEYS, f0)        # EMBER hips: (x, z) during the dive
+        p = Vector((ex + 0.10, rnd.uniform(-0.15, 0.15), ez + 0.12 + rnd.uniform(-0.2, 0.25)))
         mote.location = (p.x + 1.2, p.y, p.z + 0.2)
         mote.scale = (0.001, 0.001, 0.001)
         mote.keyframe_insert("location", frame=f0 - 1)
