@@ -1,4 +1,8 @@
-# Asset Manifest — HOLLYWOOD ZERO-BUDGET: Superhero Fight
+# Asset Manifest — HOLLYWOOD ZERO-BUDGET: Superhero Fight V2 (animation remake)
+
+V2 uses **no new external assets**. The same free software, CC0 character packs and CC0 Poly Haven
+environment assets are used; what changed is how the characters are rigged, skinned and animated
+(authored in `/scripts/`, no third-party motion data).
 
 Every external asset below is free and was downloaded by scripts in this repository.
 Nothing is committed: `scripts/setup_env.sh` and `scripts/get_assets.py` fetch it again.
@@ -31,8 +35,14 @@ Notes
 - No Mixamo or Sketchfab model is used. Mixamo needs an Adobe login (not scriptable without an account)
   and the free Sketchfab characters carry mixed licenses, so both original characters are generated
   from scratch with MPFB and the CC0 packs above. The rig is MPFB's `mixamo` game rig (52 bones,
-  `mixamorig:` names) baked into the .blend; skin weights were computed in `hz_characters.py`
-  (geometric auto-skin) because the stock weights did not deform correctly.
+  `mixamorig:` names) baked into the .blend.
+- **V2 skinning:** the body mesh is bound with Blender's bone-heat weights on an MPFB fit that includes the
+  helper geometry and extra vertex groups. The suit is bound by transferring weights from the full-skin shell
+  (body + helpers), and a Corrective Smooth modifier relaxes the joints. The V1 geometric auto-skin is kept
+  only behind the `HZ_SKIN_V1=1` repair switch for comparison.
+- **V2 animation:** no motion-capture dataset is used. The fight is authored by `scripts/hz_choreo.py` as
+  world-space IK targets and solved by `scripts/hz_animation.py`. No Mixamo, no BVH, no Rokoko data, so
+  there is no retargeting step and no retargeting license to track.
 - Hair textures rendered pale, so both heroes use a dyed procedural hair shader (see `_tint_hair`).
 - EMBER and VOLT are original characters. No copyrighted superhero is used.
 
@@ -50,7 +60,7 @@ License: CC0 1.0 Universal. No attribution required; credited here.
 | Corrugated Iron 02 | PBR texture set (Diffuse, normal, Rough, AO) | 2K | https://polyhaven.com/a/corrugated_iron_02 | Warehouse cladding, water tank, parapet panels |
 
 All maps are 2K to keep the GitHub Actions render practical. They are packed into
-`SUPERHERO_FIGHT.blend` at build time.
+`SUPERHERO_FIGHT_V2.blend` at build time.
 
 ## Procedural (authored in `/scripts/`, no third-party data)
 
@@ -59,7 +69,8 @@ All maps are 2K to keep the GitHub Actions render practical. They are packed int
 - Hero gear: pauldrons, gauntlets, boots, belt, buckle, chest emblem, fist energy spheres.
 - Materials: suit fabric (procedural noise + sheen + coat), armour plates, emissive emblems, wet concrete
   with puddles and displacement, rubble, dust/smoke volumes, sparks, flash, shockwave rings, scorch decals.
-- Fight choreography: 26 hand-authored poses per hero (FK, keyed in armature space, see `hz_animation.py`).
+- Fight choreography (V2): world-space IK target keys per hero (see `hz_choreo.py`), solved and baked per frame
+  by `hz_animation.py`; contact points measured on the solved rigs; contact-frame effects placed from those points.
 - Cameras, lighting rig, colour management (AgX), compositor (bloom, lens distortion, vignette, mist haze).
 
 ## Attribution requirements
